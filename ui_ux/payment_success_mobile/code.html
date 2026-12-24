@@ -1,0 +1,235 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Payment Successful — Grand Conservatory Mobile</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'primary': '#003629',
+        'on-primary': '#FFFFFF',
+        'primary-container': '#1B4D3E',
+        'on-primary-container': '#8ABDA9',
+        'secondary': '#8C4F1A',
+        'on-secondary': '#FFFFFF',
+        'secondary-container': '#FFAF71',
+        'on-secondary-container': '#79400A',
+        'tertiary': '#4C221C',
+        'on-tertiary': '#FFFFFF',
+        'tertiary-container': '#673831',
+        'on-tertiary-container': '#E4A399',
+        'background': '#FFF8F5',
+        'on-background': '#1F1B17',
+        'surface': '#FFF8F5',
+        'surface-dim': '#E2D8D2',
+        'surface-bright': '#FFF8F5',
+        'surface-container-lowest': '#FFFFFF',
+        'surface-container-low': '#FCF2EB',
+        'surface-container': '#F6ECE6',
+        'surface-container-high': '#F0E6E0',
+        'surface-container-highest': '#EAE1DA',
+        'on-surface': '#1F1B17',
+        'surface-variant': '#DCE5DF',
+        'on-surface-variant': '#404945',
+        'outline': '#707974',
+        'outline-variant': '#C0C9C3',
+        'inverse-surface': '#342F2B',
+        'inverse-on-surface': '#F9EFE8',
+        'inverse-primary': '#9ED1BD',
+        'error': '#BA1A1A',
+        'on-error': '#FFFFFF',
+        'error-container': '#FFDAD6',
+        'on-error-container': '#93000A',
+        'warning': '#9B4500',
+        'on-warning': '#FFFFFF',
+        'warning-container': '#FFDBCA',
+        'on-warning-container': '#331200',
+        'success': '#006D30',
+        'on-success': '#FFFFFF',
+        'success-container': '#95F8A7',
+        'on-success-container': '#00210A',
+        'info': '#2151DA',
+        'on-info': '#FFFFFF',
+        'info-container': '#DCE1FF',
+        'on-info-container': '#001551',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'card-pad': '24px',
+        'section': '32px',
+        'page-margin': '24px',
+      },
+      fontFamily: {
+        'display': ['"Alata"', 'sans-serif'],
+        'headline': ['"Alata"', 'sans-serif'],
+        'title': ['"Instrument Sans"', 'sans-serif'],
+        'body': ['"Instrument Sans"', 'sans-serif'],
+        'label': ['"Instrument Sans"', 'sans-serif'],
+        'mono': ['"Spline Sans Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['44px', { lineHeight: '50px', letterSpacing: '-0.5px', fontWeight: '400' }],
+        'display-lg-mobile': ['32px', { lineHeight: '38px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '400' }],
+        'headline-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.15px', fontWeight: '400' }],
+        'headline-md': ['26px', { lineHeight: '32px', letterSpacing: '0px', fontWeight: '400' }],
+        'headline-sm': ['22px', { lineHeight: '28px', letterSpacing: '0px', fontWeight: '400' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '21px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['13px', { lineHeight: '19px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '500' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '500' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.25px', fontWeight: '500' }],
+        'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '140ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Alata&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Spline+Sans+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block; width: 1em; height: 1em; line-height: 1 !important;
+      box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+
+  <div class="min-h-[884px] flex flex-col max-w-md mx-auto pb-28" data-stitch-vh="min-h-[884px]===min-h-screen">
+    <header class="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-primary-container bg-primary px-4 py-3 text-on-primary">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-primary-container text-on-primary">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">restaurant_menu</span>
+        </div>
+        <div class="flex flex-col min-w-0">
+          <span data-design-text-token="title-sm" class="font-title text-title-sm text-on-primary truncate">Grand Conservatory</span>
+          <span data-design-text-token="label-sm" class="text-label-sm text-inverse-primary">Table 12</span>
+        </div>
+      </div>
+
+      <button type="button" id="m-call-waiter" class="inline-flex h-9 shrink-0 items-center gap-1 rounded bg-secondary px-3 text-on-secondary hover:opacity-90">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">notifications_active</span>
+        <span data-design-text-token="label-sm" class="text-label-sm">Call waiter</span>
+      </button>
+    </header>
+
+    <main class="flex-1 flex flex-col justify-center px-4 pt-6">
+      <section class="rounded-md border border-outline-variant bg-surface-container-lowest p-6 shadow-sm flex flex-col items-center text-center gap-5">
+        <div class="flex h-14 w-14 items-center justify-center rounded-full bg-success-container text-on-success-container">
+          <span class="material-symbols-outlined text-[30px]" aria-hidden="true">check_circle</span>
+        </div>
+
+        <div class="flex flex-col gap-1.5">
+          <h1 data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-on-surface">Payment successful</h1>
+          <p data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Thank you for dining at Grand Conservatory. Your GST bill is settled.</p>
+        </div>
+
+        <div class="w-full rounded-md border border-outline-variant bg-surface-container-low/50 p-4 flex flex-col gap-2.5 text-left">
+          <div class="flex items-center justify-between border-b border-outline-variant pb-2.5">
+            <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Amount paid</span>
+            <span data-design-text-token="title-lg" class="font-title text-title-lg tabular-nums text-primary">₹1,680.00</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Bill number</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">#GC-2026-8841</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Method</span>
+            <span data-design-text-token="label-sm" class="text-label-sm text-on-surface">UPI · GPay</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span data-design-text-token="body-sm" class="text-body-sm text-on-surface-variant">Transaction ID</span>
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">TXN-GC-904821</span>
+          </div>
+        </div>
+
+        <div class="w-full flex flex-col gap-2.5">
+          <a href="../customer-menu-mobile/GrandConservatoryMenuMobile.html" class="min-h-11 w-full inline-flex items-center justify-center gap-2 rounded bg-primary px-4 py-2.5 text-on-primary shadow-sm">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">restaurant_menu</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Back to menu</span>
+          </a>
+          <button type="button" id="m-print-receipt" class="min-h-11 w-full inline-flex items-center justify-center gap-2 rounded border border-outline-variant bg-surface-container-lowest px-4 py-2.5 text-on-surface hover:bg-surface-container-low">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">print</span>
+            <span data-design-text-token="label-lg" class="text-label-lg">Print receipt</span>
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Full-Rounded Glassy Bottom Navigation Bar (Menu, Orders, Bill) -->
+    <nav aria-label="Guest mobile navigation" class="fixed bottom-4 left-4 right-4 z-30 mx-auto max-w-sm grid grid-cols-3 gap-1 rounded-full border border-on-surface/10 bg-surface-container-lowest/75 p-1.5 backdrop-blur-md shadow-[0_12px_32px_-4px_rgba(31,27,23,0.22)]">
+      <a href="../customer-menu-mobile/GrandConservatoryMenuMobile.html" class="flex flex-col items-center gap-0.5 rounded-full py-1.5 text-on-surface-variant hover:text-on-surface">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">menu_book</span>
+        <span data-design-text-token="label-sm" class="text-label-sm">Menu</span>
+      </a>
+      <a href="../customer-orders-mobile/GrandConservatoryOrdersMobile.html" class="flex flex-col items-center gap-0.5 rounded-full py-1.5 text-on-surface-variant hover:text-on-surface">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">skillet</span>
+        <span data-design-text-token="label-sm" class="text-label-sm">Orders</span>
+      </a>
+      <a href="../customer-bill-mobile/GrandConservatoryBillMobile.html" aria-current="page" class="flex flex-col items-center gap-0.5 rounded-full bg-primary py-1.5 text-on-primary">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">receipt_long</span>
+        <span data-design-text-token="label-sm" class="text-label-sm">Bill</span>
+      </a>
+    </nav>
+  </div>
+
+  <div id="m-success-toast" role="status" aria-live="polite" hidden class="fixed bottom-24 left-4 right-4 z-50 flex items-center gap-3 rounded-md border border-success/25 bg-surface-container-lowest px-4 py-3 text-on-surface shadow-[0_12px_32px_-4px_rgba(31,27,23,0.16)]">
+    <span class="material-symbols-outlined text-[20px] text-success shrink-0" aria-hidden="true">check_circle</span>
+    <span id="m-success-msg" data-design-text-token="body-sm" class="text-body-sm flex-1">Updated</span>
+  </div>
+
+  <script>
+    (function () {
+      const toast = document.getElementById('m-success-toast');
+      let tTimer;
+      function showToast(msg) {
+        clearTimeout(tTimer);
+        document.getElementById('m-success-msg').textContent = msg;
+        toast.hidden = false;
+        tTimer = setTimeout(() => { toast.hidden = true; }, 3500);
+      }
+      document.getElementById('m-call-waiter').addEventListener('click', () => showToast('Waiter notified for Table 12'));
+      document.getElementById('m-print-receipt').addEventListener('click', () => showToast('Printing receipt for Bill #GC-2026-8841'));
+    })();
+  </script>
+
+
+</body></html>
