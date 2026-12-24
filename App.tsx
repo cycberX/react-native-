@@ -24,14 +24,14 @@ import { OtpVerificationScreen } from './src/screens/auth/OtpVerificationScreen'
 import { ResetPasswordScreen } from './src/screens/auth/ResetPasswordScreen';
 import { SignupScreen } from './src/screens/auth/SignupScreen';
 import { OwnerBillingScreen } from './src/screens/owner/OwnerBillingScreen';
+import { OwnerCreateHotelScreen } from './src/screens/owner/OwnerCreateHotelScreen';
 import { OwnerDashboardScreen } from './src/screens/owner/OwnerDashboardScreen';
-import { OwnerGuestSessionsScreen } from './src/screens/owner/OwnerGuestSessionsScreen';
+import { OwnerHotelDetailScreen } from './src/screens/owner/OwnerHotelDetailScreen';
 import { OwnerHotelsScreen } from './src/screens/owner/OwnerHotelsScreen';
-import { OwnerMenuScreen } from './src/screens/owner/OwnerMenuScreen';
 import { OwnerProfileScreen } from './src/screens/owner/OwnerProfileScreen';
 import { OwnerSettingsScreen } from './src/screens/owner/OwnerSettingsScreen';
-import { OwnerStaffScreen } from './src/screens/owner/OwnerStaffScreen';
 import { RolePlaceholderScreen } from './src/screens/shared/RolePlaceholderScreen';
+import { INITIAL_OWNER_HOTELS, OwnerHotel } from './src/types/owner';
 import { colors } from './src/theme/tokens';
 
 type AuthRoute = 'login' | 'signup' | 'forgotPassword' | 'verifyOtp' | 'resetPassword';
@@ -46,6 +46,10 @@ export default function App() {
 
   const [role, setRole] = useState<UserRole>('owner');
   const [activeRoute, setActiveRoute] = useState<string>(ROLE_CONFIGS.owner.defaultRoute);
+
+  const [hotels, setHotels] = useState<OwnerHotel[]>(INITIAL_OWNER_HOTELS);
+  const [selectedHotel, setSelectedHotel] = useState<OwnerHotel | null>(null);
+  const [previousRoute, setPreviousRoute] = useState<string>('owner_dashboard');
 
   const [fontsLoaded] = useFonts({
     Alata_400Regular,
@@ -81,6 +85,26 @@ export default function App() {
   const handleSwitchRole = (nextRole: UserRole) => {
     setRole(nextRole);
     setActiveRoute(ROLE_CONFIGS[nextRole].defaultRoute);
+  };
+
+  const openCreateHotel = (fromRoute: string) => {
+    setPreviousRoute(fromRoute);
+    setActiveRoute('owner_create_hotel');
+  };
+
+  const openHotelDashboard = (hotel: OwnerHotel, fromRoute: string) => {
+    setSelectedHotel(hotel);
+    setPreviousRoute(fromRoute);
+    setActiveRoute('owner_hotel_dashboard');
+  };
+
+  const handleCreateHotel = (newHotel: OwnerHotel) => {
+    setHotels((prev) => [newHotel, ...prev]);
+    setActiveRoute(previousRoute);
+  };
+
+  const handleDeleteHotel = (hotelId: string) => {
+    setHotels((prev) => prev.filter((h) => h.id !== hotelId));
   };
 
   const renderAuth = () => {
@@ -127,14 +151,35 @@ export default function App() {
   const renderRoleContent = () => {
     if (role === 'owner') {
       switch (activeRoute) {
+        case 'owner_create_hotel':
+          return (
+            <OwnerCreateHotelScreen
+              onCreateHotel={handleCreateHotel}
+              onCancel={() => setActiveRoute(previousRoute)}
+            />
+          );
+        case 'owner_hotel_dashboard':
+          return selectedHotel ? (
+            <OwnerHotelDetailScreen
+              hotel={selectedHotel}
+              onBack={() => setActiveRoute(previousRoute)}
+            />
+          ) : (
+            <OwnerDashboardScreen
+              hotels={hotels}
+              onViewHotelDashboard={(h) => openHotelDashboard(h, 'owner_dashboard')}
+              onCreateHotel={() => openCreateHotel('owner_dashboard')}
+            />
+          );
         case 'owner_hotels':
-          return <OwnerHotelsScreen />;
-        case 'owner_staff':
-          return <OwnerStaffScreen />;
-        case 'owner_menu':
-          return <OwnerMenuScreen />;
-        case 'owner_sessions':
-          return <OwnerGuestSessionsScreen />;
+          return (
+            <OwnerHotelsScreen
+              hotels={hotels}
+              onCreateHotelPress={() => openCreateHotel('owner_hotels')}
+              onViewDashboard={(h) => openHotelDashboard(h, 'owner_hotels')}
+              onDeleteHotel={handleDeleteHotel}
+            />
+          );
         case 'owner_billing':
           return <OwnerBillingScreen />;
         case 'owner_profile':
@@ -143,7 +188,13 @@ export default function App() {
           return <OwnerSettingsScreen onSignOut={handleSignOut} />;
         case 'owner_dashboard':
         default:
-          return <OwnerDashboardScreen onNavigate={setActiveRoute} />;
+          return (
+            <OwnerDashboardScreen
+              hotels={hotels}
+              onViewHotelDashboard={(h) => openHotelDashboard(h, 'owner_dashboard')}
+              onCreateHotel={() => openCreateHotel('owner_dashboard')}
+            />
+          );
       }
     }
 
@@ -159,6 +210,12 @@ export default function App() {
 
   const roleConfig = ROLE_CONFIGS[role];
   const currentNav = roleConfig.navItems.find((i) => i.key === activeRoute);
+  const pageTitle =
+    activeRoute === 'owner_create_hotel'
+      ? 'Create Hotel'
+      : activeRoute === 'owner_hotel_dashboard'
+      ? selectedHotel?.name || 'Hotel Dashboard'
+      : currentNav?.label || roleConfig.label;
 
   return (
     <SafeAreaProvider>
@@ -167,7 +224,7 @@ export default function App() {
           <RoleSidebarShell
             role={role}
             activeRoute={activeRoute}
-            pageTitle={currentNav?.label || roleConfig.label}
+            pageTitle={pageTitle}
             pageSubtitle={roleConfig.subtitle}
             userEmail={userEmail}
             onSelectRoute={setActiveRoute}
