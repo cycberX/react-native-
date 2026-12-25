@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -18,6 +19,7 @@ import {
   SidebarItem,
   UserRole,
 } from '../config/roleNavigation';
+import { useRealtime } from '../context/RealtimeContext';
 import { SocialdineLogo } from './SocialdineLogo';
 import { colors, radii, shadows, typography } from '../theme/tokens';
 
@@ -32,6 +34,7 @@ interface RoleSidebarShellProps {
   userEmail?: string;
   onSelectRoute: (routeKey: string) => void;
   onSwitchRole?: (role: UserRole) => void;
+  onBackToOwnerDashboard?: () => void;
   onSignOut: () => void;
   headerRight?: React.ReactNode;
   children: React.ReactNode;
@@ -46,14 +49,25 @@ export function RoleSidebarShell({
   userEmail = 'owner@hotelgroup.com',
   onSelectRoute,
   onSwitchRole,
+  onBackToOwnerDashboard,
   onSignOut,
   headerRight,
   children,
 }: RoleSidebarShellProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [rolePickerOpen, setRolePickerOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const fadeAnim = useRef(new Animated.Value(0)).current;
+
+  const {
+    wsStatus,
+    notifications,
+    unreadCount,
+    latestToast,
+    dismissToast,
+    markAllNotificationsRead,
+    clearNotifications,
+  } = useRealtime();
 
   const config = ROLE_CONFIGS[role];
 
@@ -143,63 +157,194 @@ export function RoleSidebarShell({
         {headerRight ? (
           headerRight
         ) : (
-          <View style={[styles.rolePill, { backgroundColor: config.accentBg }]}>
-            <View style={[styles.roleDot, { backgroundColor: config.accentColor }]} />
-            <Text style={[styles.rolePillText, { color: config.accentColor }]}>
-              {config.label}
-            </Text>
+          <View style={styles.topRightRow}>
+            <View
+              style={[
+                styles.wsIndicatorDot,
+                {
+                  backgroundColor:
+                    wsStatus === 'connected'
+                      ? colors.success
+                      : wsStatus === 'connecting' || wsStatus === 'reconnecting'
+                      ? colors.warning
+                      : colors.outline,
+                },
+              ]}
+              accessibilityLabel={`WebSocket ${wsStatus}`}
+            />
+            <Pressable
+              onPress={() => {
+                setNotifOpen(true);
+                markAllNotificationsRead();
+              }}
+              style={styles.bellButton}
+              hitSlop={6}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+            >
+              <MaterialIcons name="notifications-none" size={22} color={colors.onSurface} />
+              {unreadCount > 0 ? (
+                <View style={styles.bellBadge}>
+                  <Text style={styles.bellBadgeText}>
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </Text>
+                </View>
+              ) : null}
+            </Pressable>
           </View>
         )}
       </View>
 
+      {/* Live WebSocket In-App Notification Toast */}
+      {latestToast ? (
+        <Pressable onPress={dismissToast} style={styles.liveToast}>
+          <MaterialIcons
+            name={
+              latestToast.variant === 'error'
+                ? 'error'
+                : latestToast.variant === 'warning'
+                ? 'notifications-active'
+                : latestToast.variant === 'success'
+                ? 'check-circle'
+                : 'info'
+            }
+            size={18}
+            color={
+              latestToast.variant === 'error'
+                ? colors.error
+                : latestToast.variant === 'warning'
+                ? colors.warning
+                : latestToast.variant === 'success'
+                ? colors.success
+                : colors.primary
+            }
+          />
+          <View style={styles.liveToastBody}>
+            <Text style={styles.liveToastTitle} numberOfLines={1}>
+              {latestToast.title}
+            </Text>
+            {latestToast.description ? (
+              <Text style={styles.liveToastDesc} numberOfLines={1}>
+                {latestToast.description}
+              </Text>
+            ) : null}
+          </View>
+          <MaterialIcons name="close" size={16} color={colors.onSurfaceVariant} />
+        </Pressable>
+      ) : null}
+
+      {/* Notifications Drawer Modal */}
+      <Modal
+        visible={notifOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNotifOpen(false)}
+      >
+        <View style={styles.notifBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setNotifOpen(false)} />
+          <View style={styles.notifCard}>
+            <View style={styles.notifHeader}>
+              <Text style={styles.notifTitle}>Notifications</Text>
+              <View style={styles.notifHeaderActions}>
+                {notifications.length > 0 ? (
+                  <Pressable onPress={clearNotifications} hitSlop={8}>
+                    <Text style={styles.clearAllText}>Clear all</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={() => setNotifOpen(false)} hitSlop={8}>
+                  <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView contentContainerStyle={styles.notifBody}>
+              {notifications.length === 0 ? (
+                <View style={styles.notifEmpty}>
+                  <MaterialIcons name="notifications-off" size={28} color={colors.outline} />
+                  <Text style={styles.notifEmptyText}>
+                    No live notifications yet. Real-time orders and alerts will appear here.
+                  </Text>
+                </View>
+              ) : (
+                notifications.map((n) => (
+                  <View key={n.id} style={styles.notifItem}>
+                    <View style={styles.notifItemTop}>
+                      <Text style={styles.notifItemTitle}>{n.title}</Text>
+                      <Text style={styles.notifTime}>{n.timestamp}</Text>
+                    </View>
+                    {n.description ? (
+                      <Text style={styles.notifItemDesc}>{n.description}</Text>
+                    ) : null}
+                  </View>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
       {/* Main Content */}
       <View style={styles.content}>{children}</View>
 
-      {/* Role-Based Bottom Navigation Bar */}
-      <View style={styles.bottomNav} accessibilityRole="tablist">
-        {bottomItems.map((item) => {
-          const active = item.key === activeRoute;
-          return (
-            <Pressable
-              key={item.key}
-              onPress={() => onSelectRoute(item.key)}
-              style={({ pressed }) => [
-                styles.bottomNavItem,
-                pressed && !active && styles.bottomNavItemPressed,
-              ]}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={item.label}
-            >
-              <View
-                style={[
-                  styles.bottomIconPill,
-                  active && styles.bottomIconPillActive,
-                ]}
-              >
-                <MaterialIcons
-                  name={
-                    item.icon === ('concierge-bell' as any)
-                      ? 'room-service'
-                      : item.icon
-                  }
-                  size={20}
-                  color={active ? colors.primary : colors.onSurfaceVariant}
-                />
-                {item.badge ? <View style={styles.bottomLiveDot} /> : null}
-              </View>
-              <Text
-                style={[
-                  styles.bottomNavLabel,
-                  active && styles.bottomNavLabelActive,
-                ]}
-                numberOfLines={1}
-              >
-                {item.bottomLabel || item.label}
-              </Text>
-            </Pressable>
-          );
-        })}
+      {/* Floating Glassified Fully-Rounded Bottom Navigation Bar */}
+      <View style={styles.bottomNavWrapper} pointerEvents="box-none">
+        <View style={styles.bottomNavShadow}>
+          <BlurView
+            intensity={75}
+            tint="light"
+            experimentalBlurMethod="dimezisBlurView"
+            style={styles.bottomNav}
+            accessibilityRole="tablist"
+          >
+            <View style={styles.bottomNavTint} />
+            <View style={styles.bottomNavGlassHighlight} pointerEvents="none" />
+            {bottomItems.map((item) => {
+              const active = item.key === activeRoute;
+              return (
+                <Pressable
+                  key={item.key}
+                  onPress={() => onSelectRoute(item.key)}
+                  style={({ pressed }) => [
+                    styles.bottomNavItem,
+                    active && styles.bottomNavItemActive,
+                    pressed && !active && styles.bottomNavItemPressed,
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={item.label}
+                >
+                  <View style={styles.bottomIconWrap}>
+                    <MaterialIcons
+                      name={
+                        item.icon === ('concierge-bell' as any)
+                          ? 'room-service'
+                          : item.icon
+                      }
+                      size={20}
+                      color={active ? colors.onPrimary : colors.onSurfaceVariant}
+                    />
+                    {item.badge ? (
+                      <View
+                        style={[
+                          styles.bottomLiveDot,
+                          active && styles.bottomLiveDotActive,
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.bottomNavLabel,
+                      active && styles.bottomNavLabelActive,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {item.bottomLabel || item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </BlurView>
+        </View>
       </View>
 
       {/* Slide-out Role Sidebar Drawer */}
@@ -244,80 +389,6 @@ export function RoleSidebarShell({
                   <MaterialIcons name="close" size={20} color={colors.onSurfaceVariant} />
                 </Pressable>
               </View>
-
-              {/* Current Role Badge / Switcher */}
-              {onSwitchRole ? (
-                <View style={styles.roleSwitchWrap}>
-                  <Pressable
-                    onPress={() => setRolePickerOpen((prev) => !prev)}
-                    style={styles.roleSwitchBtn}
-                    accessibilityRole="button"
-                    accessibilityLabel="Switch role view"
-                  >
-                    <View style={styles.roleSwitchLeft}>
-                      <View
-                        style={[
-                          styles.roleDot,
-                          { backgroundColor: config.accentColor },
-                        ]}
-                      />
-                      <Text style={styles.roleSwitchLabel}>
-                        Role: {config.label}
-                      </Text>
-                    </View>
-                    <MaterialIcons
-                      name={rolePickerOpen ? 'expand-less' : 'expand-more'}
-                      size={18}
-                      color={colors.onSurfaceVariant}
-                    />
-                  </Pressable>
-
-                  {rolePickerOpen ? (
-                    <View style={styles.roleDropdown}>
-                      {ALL_ROLES.map((r) => {
-                        const rc = ROLE_CONFIGS[r];
-                        const isSelected = r === role;
-                        return (
-                          <Pressable
-                            key={r}
-                            onPress={() => {
-                              setRolePickerOpen(false);
-                              setDrawerOpen(false);
-                              onSwitchRole(r);
-                            }}
-                            style={[
-                              styles.roleOption,
-                              isSelected && styles.roleOptionActive,
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.roleDot,
-                                { backgroundColor: rc.accentColor },
-                              ]}
-                            />
-                            <Text
-                              style={[
-                                styles.roleOptionText,
-                                isSelected && styles.roleOptionTextActive,
-                              ]}
-                            >
-                              {rc.label}
-                            </Text>
-                            {isSelected ? (
-                              <MaterialIcons
-                                name="check"
-                                size={16}
-                                color={colors.primary}
-                              />
-                            ) : null}
-                          </Pressable>
-                        );
-                      })}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
 
               {/* Navigation Sections */}
               <ScrollView
@@ -396,6 +467,24 @@ export function RoleSidebarShell({
                   </View>
                 </View>
 
+                {onBackToOwnerDashboard ? (
+                  <Pressable
+                    onPress={() => {
+                      setDrawerOpen(false);
+                      onBackToOwnerDashboard();
+                    }}
+                    style={({ pressed }) => [
+                      styles.ownerBackBtn,
+                      pressed && styles.ownerBackBtnPressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back to owner dashboard"
+                  >
+                    <MaterialIcons name="dashboard" size={18} color={colors.primary} />
+                    <Text style={styles.ownerBackText}>Go back to owner dashboard</Text>
+                  </Pressable>
+                ) : null}
+
                 <Pressable
                   onPress={() => {
                     setDrawerOpen(false);
@@ -470,50 +559,172 @@ const styles = StyleSheet.create({
   rolePillText: {
     ...typography.labelSm,
   },
+  topRightRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  wsIndicatorDot: { width: 8, height: 8, borderRadius: radii.full },
+  bellButton: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.default,
+    backgroundColor: colors.surfaceContainerLow,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    minWidth: 16,
+    height: 16,
+    borderRadius: radii.full,
+    backgroundColor: colors.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bellBadgeText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
+  liveToast: {
+    position: 'absolute',
+    top: 72,
+    left: 14,
+    right: 14,
+    zIndex: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    ...shadows.overlay,
+  },
+  liveToastBody: { flex: 1, gap: 1 },
+  liveToastTitle: { ...typography.titleSm, color: colors.onSurface },
+  liveToastDesc: { ...typography.bodySm, color: colors.onSurfaceVariant },
+  notifBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(31, 27, 23, 0.45)',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  notifCard: {
+    maxHeight: '75%',
+    borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+    overflow: 'hidden',
+    ...shadows.overlay,
+  },
+  notifHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: colors.outlineVariant,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+  },
+  notifTitle: { ...typography.titleLg, color: colors.onSurface },
+  notifHeaderActions: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  clearAllText: { ...typography.labelSm, color: colors.error },
+  notifBody: { padding: 14, gap: 10 },
+  notifEmpty: { alignItems: 'center', paddingVertical: 28, gap: 8 },
+  notifEmptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center' },
+  notifItem: {
+    borderRadius: radii.default,
+    backgroundColor: colors.surfaceContainerLow,
+    padding: 12,
+    gap: 4,
+  },
+  notifItemTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  notifItemTitle: { ...typography.titleSm, color: colors.onSurface, flex: 1 },
+  notifTime: { ...typography.monoSm, color: colors.onSurfaceVariant },
+  notifItemDesc: { ...typography.bodySm, color: colors.onSurfaceVariant },
   content: {
     flex: 1,
   },
+  bottomNavWrapper: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    bottom: 18,
+    alignItems: 'center',
+  },
+  bottomNavShadow: {
+    width: '100%',
+    maxWidth: 420,
+    borderRadius: radii.full,
+    shadowColor: '#003629',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 10,
+  },
   bottomNav: {
+    position: 'relative',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: colors.surfaceContainerLowest,
-    borderTopWidth: 1,
-    borderTopColor: colors.outlineVariant,
-    paddingHorizontal: 6,
-    paddingTop: 8,
-    paddingBottom: 6,
+    justifyContent: 'space-between',
+    width: '100%',
+    borderRadius: radii.full,
+    borderWidth: 1.2,
+    borderColor: 'rgba(255, 255, 255, 0.72)',
+    overflow: 'hidden',
+    padding: 6,
+    gap: 4,
+  },
+  bottomNavTint: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: 'rgba(255, 252, 249, 0.42)',
+  },
+  bottomNavGlassHighlight: {
+    position: 'absolute',
+    top: 0,
+    left: 20,
+    right: 20,
+    height: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.85)',
   },
   bottomNavItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
-    paddingVertical: 2,
-    borderRadius: radii.default,
+    gap: 2,
+    paddingVertical: 8,
+    paddingHorizontal: 6,
+    borderRadius: radii.full,
+  },
+  bottomNavItemActive: {
+    backgroundColor: 'rgba(0, 54, 41, 0.90)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
   bottomNavItemPressed: {
-    backgroundColor: colors.surfaceContainerLow,
+    backgroundColor: 'rgba(0, 54, 41, 0.08)',
   },
-  bottomIconPill: {
+  bottomIconWrap: {
     position: 'relative',
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    borderRadius: radii.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  bottomIconPillActive: {
-    backgroundColor: colors.surfaceVariant,
-  },
   bottomLiveDot: {
     position: 'absolute',
-    top: 3,
-    right: 10,
+    top: -2,
+    right: -4,
     width: 6,
     height: 6,
     borderRadius: radii.full,
     backgroundColor: colors.secondary,
+  },
+  bottomLiveDotActive: {
+    backgroundColor: colors.secondaryContainer,
   },
   bottomNavLabel: {
     ...typography.labelSm,
@@ -521,7 +732,7 @@ const styles = StyleSheet.create({
     color: colors.onSurfaceVariant,
   },
   bottomNavLabelActive: {
-    color: colors.primary,
+    color: colors.onPrimary,
     fontFamily: typography.titleSm.fontFamily,
   },
   drawerOverlay: {
@@ -725,6 +936,24 @@ const styles = StyleSheet.create({
   userEmail: {
     ...typography.labelSm,
     color: colors.onSurfaceVariant,
+  },
+  ownerBackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    minHeight: 40,
+    borderRadius: radii.default,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceVariant,
+  },
+  ownerBackBtnPressed: {
+    opacity: 0.85,
+  },
+  ownerBackText: {
+    ...typography.labelMd,
+    color: colors.primary,
   },
   logoutBtn: {
     flexDirection: 'row',

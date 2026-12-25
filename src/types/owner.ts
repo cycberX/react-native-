@@ -1,66 +1,66 @@
-export type HotelServiceType = 'table_only' | 'room_only' | 'both';
+import type { ApiHotel, HotelServiceType } from '../api/registry';
+import { storageGet, storageSet } from '../lib/storage';
+
+export type { HotelServiceType };
 
 export interface OwnerHotel {
   id: string;
   name: string;
+  slug: string;
   city: string;
   pinCode: string;
   fullAddress: string;
   serviceType: HotelServiceType;
   totalTables: number;
   totalRooms: number;
+  gstNo?: string;
   managerName: string;
-  managerEmail: string;
+  managerEmail?: string;
   status: 'Active' | 'Inactive';
 }
 
-export const INITIAL_OWNER_HOTELS: OwnerHotel[] = [
-  {
-    id: 'h1',
-    name: 'The Grand Conservatory',
-    city: 'Mumbai',
-    pinCode: '400021',
-    fullAddress: '14 Marine Drive, Nariman Point, Mumbai, Maharashtra',
-    serviceType: 'both',
-    totalTables: 24,
-    totalRooms: 38,
-    managerName: 'Aarav Mehta',
-    managerEmail: 'aarav@grandconservatory.com',
-    status: 'Active',
-  },
-  {
-    id: 'h2',
-    name: 'Emerald Courtyard',
-    city: 'Pune',
-    pinCode: '411001',
-    fullAddress: '88 Koregaon Park, Lane 6, Pune, Maharashtra',
-    serviceType: 'table_only',
-    totalTables: 18,
-    totalRooms: 0,
-    managerName: 'Priya Nair',
-    managerEmail: 'priya@emeraldcourtyard.com',
-    status: 'Active',
-  },
-  {
-    id: 'h3',
-    name: 'Alabaster Heritage',
-    city: 'Jaipur',
-    pinCode: '302001',
-    fullAddress: '21 Civil Lines Road, Near Raj Bhawan, Jaipur, Rajasthan',
-    serviceType: 'room_only',
-    totalTables: 0,
-    totalRooms: 26,
-    managerName: 'Rohan Verma',
-    managerEmail: 'rohan@alabaster.com',
-    status: 'Active',
-  },
-];
+const HOTEL_GST_MAP_KEY = 'socialdine_hotel_gst_map_v1';
+
+export function getHotelGstMap(): Record<string, string> {
+  try {
+    const raw = storageGet(HOTEL_GST_MAP_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveHotelGst(hotelId: string, gstNo: string): void {
+  const map = getHotelGstMap();
+  const clean = gstNo.trim().toUpperCase();
+  if (clean) map[hotelId] = clean;
+  else delete map[hotelId];
+  storageSet(HOTEL_GST_MAP_KEY, JSON.stringify(map));
+}
+
+export function mapApiHotelToOwnerHotel(hotel: ApiHotel): OwnerHotel {
+  const gstMap = getHotelGstMap();
+  return {
+    id: hotel.id,
+    name: hotel.name,
+    slug: hotel.slug,
+    city: hotel.city,
+    pinCode: hotel.pinCode,
+    fullAddress: hotel.fullAddress,
+    serviceType: hotel.serviceType,
+    totalTables: hotel.totalTables ?? 0,
+    totalRooms: hotel.totalRooms ?? 0,
+    gstNo: gstMap[hotel.id] || undefined,
+    managerName: hotel.managerName || 'Assigned Manager',
+    status: hotel.isActive ? 'Active' : 'Inactive',
+  };
+}
 
 export function formatServiceType(type: HotelServiceType): string {
   switch (type) {
-    case 'table_only':
+    case 'tables':
       return 'Table only';
-    case 'room_only':
+    case 'rooms':
       return 'Room only';
     case 'both':
     default:

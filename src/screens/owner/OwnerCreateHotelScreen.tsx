@@ -11,33 +11,56 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
-import { HotelServiceType, OwnerHotel } from '../../types/owner';
+import { apiRegistry, getApiErrorMessage } from '../../api';
+import {
+  HotelServiceType,
+  mapApiHotelToOwnerHotel,
+  OwnerHotel,
+  saveHotelGst,
+} from '../../types/owner';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 interface OwnerCreateHotelScreenProps {
+  editingHotel?: OwnerHotel | null;
   onCreateHotel: (hotel: OwnerHotel) => void;
+  onUpdateHotel?: (hotel: OwnerHotel) => void;
   onCancel: () => void;
 }
 
-const SERVICE_OPTIONS: Array<{ value: HotelServiceType; label: string; icon: 'table-restaurant' | 'hotel' | 'apartment' }> = [
-  { value: 'table_only', label: 'Table only', icon: 'table-restaurant' },
-  { value: 'room_only', label: 'Room only', icon: 'hotel' },
+const SERVICE_OPTIONS: Array<{
+  value: HotelServiceType;
+  label: string;
+  icon: 'table-restaurant' | 'hotel' | 'apartment';
+}> = [
+  { value: 'tables', label: 'Table only', icon: 'table-restaurant' },
+  { value: 'rooms', label: 'Room only', icon: 'hotel' },
   { value: 'both', label: 'Both', icon: 'apartment' },
 ];
 
 export function OwnerCreateHotelScreen({
+  editingHotel = null,
   onCreateHotel,
+  onUpdateHotel,
   onCancel,
 }: OwnerCreateHotelScreenProps) {
-  const [hotelName, setHotelName] = useState('');
-  const [city, setCity] = useState('');
-  const [pinCode, setPinCode] = useState('');
-  const [fullAddress, setFullAddress] = useState('');
-  const [serviceType, setServiceType] = useState<HotelServiceType>('both');
-  const [tableCount, setTableCount] = useState('');
-  const [roomCount, setRoomCount] = useState('');
+  const isEditing = Boolean(editingHotel);
+
+  const [hotelName, setHotelName] = useState(editingHotel?.name || '');
+  const [city, setCity] = useState(editingHotel?.city || '');
+  const [pinCode, setPinCode] = useState(editingHotel?.pinCode || '');
+  const [fullAddress, setFullAddress] = useState(editingHotel?.fullAddress || '');
+  const [gstNo, setGstNo] = useState(editingHotel?.gstNo || '');
+  const [serviceType, setServiceType] = useState<HotelServiceType>(
+    editingHotel?.serviceType || 'both'
+  );
+  const [tableCount, setTableCount] = useState(
+    editingHotel && editingHotel.totalTables > 0 ? String(editingHotel.totalTables) : ''
+  );
+  const [roomCount, setRoomCount] = useState(
+    editingHotel && editingHotel.totalRooms > 0 ? String(editingHotel.totalRooms) : ''
+  );
 
   const [managerName, setManagerName] = useState('');
   const [managerEmail, setManagerEmail] = useState('');
@@ -47,8 +70,8 @@ export function OwnerCreateHotelScreen({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const showTables = serviceType === 'table_only' || serviceType === 'both';
-  const showRooms = serviceType === 'room_only' || serviceType === 'both';
+  const showTables = serviceType === 'tables' || serviceType === 'both';
+  const showRooms = serviceType === 'rooms' || serviceType === 'both';
 
   const clearError = (key: string) => {
     if (errors[key]) {
@@ -65,8 +88,10 @@ export function OwnerCreateHotelScreen({
 
     if (hotelName.trim().length < 2) nextErrors.hotelName = 'Enter hotel name.';
     if (city.trim().length < 2) nextErrors.city = 'Enter city.';
-    if (!/^\d{5,6}$/.test(pinCode.trim())) nextErrors.pinCode = 'Enter valid 5–6 digit pin code.';
-    if (fullAddress.trim().length < 6) nextErrors.fullAddress = 'Enter full address.';
+    if (!/^[A-Za-z0-9 -]{4,16}$/.test(pinCode.trim())) {
+      nextErrors.pinCode = 'Enter valid pin code.';
+    }
+    if (fullAddress.trim().length < 5) nextErrors.fullAddress = 'Enter full address.';
 
     if (showTables && (!tableCount.trim() || Number(tableCount) <= 0)) {
       nextErrors.tableCount = 'Enter table count (> 0).';
@@ -75,32 +100,69 @@ export function OwnerCreateHotelScreen({
       nextErrors.roomCount = 'Enter room count (> 0).';
     }
 
-    if (managerName.trim().length < 2) nextErrors.managerName = 'Enter manager name.';
-    if (!EMAIL_REGEX.test(managerEmail.trim())) nextErrors.managerEmail = 'Enter valid email.';
-    if (managerPassword.length < 8) nextErrors.managerPassword = 'Minimum 8 characters.';
+    if (!isEditing) {
+      if (managerName.trim().length < 1) nextErrors.managerName = 'Enter manager name.';
+      if (!EMAIL_REGEX.test(managerEmail.trim())) {
+        nextErrors.managerEmail = 'Enter valid email.';
+      }
+      if (managerPassword.length < 8) {
+        nextErrors.managerPassword = 'Minimum 8 characters.';
+      }
+    }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
     setIsSubmitting(true);
     try {
-      await new Promise((resolve) => setTimeout(resolve, 350));
-      const newHotel: OwnerHotel = {
-        id: `h_${Date.now()}`,
-        name: hotelName.trim(),
-        city: city.trim(),
-        pinCode: pinCode.trim(),
-        fullAddress: fullAddress.trim(),
-        serviceType,
-        totalTables: showTables ? Number(tableCount) : 0,
-        totalRooms: showRooms ? Number(roomCount) : 0,
-        managerName: managerName.trim(),
-        managerEmail: managerEmail.trim(),
-        status: 'Active',
-      };
-      onCreateHotel(newHotel);
-    } catch {
-      Alert.alert('Error', 'Unable to create hotel. Please try again.');
+      const cleanGst = gstNo.trim().toUpperCase();
+
+      if (isEditing && editingHotel) {
+        const res = await apiRegistry.hotels.update(editingHotel.id, {
+          name: hotelName.trim(),
+          city: city.trim(),
+          pinCode: pinCode.trim(),
+          fullAddress: fullAddress.trim(),
+          serviceType,
+          totalTables: showTables ? Number(tableCount) : 0,
+          totalRooms: showRooms ? Number(roomCount) : 0,
+        });
+        saveHotelGst(editingHotel.id, cleanGst);
+        const updated = mapApiHotelToOwnerHotel(res.data);
+        onUpdateHotel?.({
+          ...updated,
+          gstNo: cleanGst || undefined,
+          managerEmail: editingHotel.managerEmail,
+        });
+      } else {
+        const res = await apiRegistry.hotels.create({
+          name: hotelName.trim(),
+          city: city.trim(),
+          pinCode: pinCode.trim(),
+          fullAddress: fullAddress.trim(),
+          serviceType,
+          totalTables: showTables ? Number(tableCount) : 0,
+          totalRooms: showRooms ? Number(roomCount) : 0,
+          manager: {
+            name: managerName.trim(),
+            email: managerEmail.trim(),
+            password: managerPassword,
+          },
+        });
+        saveHotelGst(res.data.hotel.id, cleanGst);
+        const createdHotel = mapApiHotelToOwnerHotel(res.data.hotel);
+        onCreateHotel({
+          ...createdHotel,
+          gstNo: cleanGst || undefined,
+          managerName: createdHotel.managerName || managerName.trim(),
+          managerEmail: managerEmail.trim(),
+        });
+      }
+    } catch (err) {
+      Alert.alert(
+        isEditing ? 'Update hotel failed' : 'Create hotel failed',
+        getApiErrorMessage(err, 'Unable to save hotel. Please try again.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -113,20 +175,20 @@ export function OwnerCreateHotelScreen({
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      {/* Back Header */}
       <Pressable onPress={onCancel} style={styles.backRow} hitSlop={8}>
         <MaterialIcons name="arrow-back" size={18} color={colors.primary} />
         <Text style={styles.backText}>Back</Text>
       </Pressable>
 
       <View style={styles.pageHeader}>
-        <Text style={styles.headline}>Create hotel</Text>
+        <Text style={styles.headline}>{isEditing ? 'Edit hotel' : 'Create hotel'}</Text>
         <Text style={styles.subtitle}>
-          Add property details, service capacity, and assign a manager account.
+          {isEditing
+            ? 'Update property details, GST number, and capacity.'
+            : 'Add property details, GST number, service capacity, and assign a manager account.'}
         </Text>
       </View>
 
-      {/* Section 1: Hotel Details */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Property details</Text>
 
@@ -194,9 +256,25 @@ export function OwnerCreateHotelScreen({
           />
           {errors.fullAddress ? <Text style={styles.errorText}>{errors.fullAddress}</Text> : null}
         </View>
+
+        <View style={styles.field}>
+          <View style={styles.labelRow}>
+            <Text style={styles.label}>GST no</Text>
+            <Text style={styles.optionalTag}>Optional</Text>
+          </View>
+          <TextInput
+            style={[styles.input, styles.monoInput]}
+            value={gstNo}
+            onChangeText={(t) => setGstNo(t.toUpperCase())}
+            placeholder="e.g. 22AAAAA0000A1Z5"
+            placeholderTextColor="rgba(64, 73, 69, 0.6)"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={15}
+          />
+        </View>
       </View>
 
-      {/* Section 2: Service Type & Count */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Service type & capacity</Text>
 
@@ -270,79 +348,79 @@ export function OwnerCreateHotelScreen({
         </View>
       </View>
 
-      {/* Section 3: Manager Account */}
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Manager account</Text>
+      {!isEditing ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Manager account</Text>
 
-        <View style={styles.field}>
-          <Text style={styles.label}>Manager name</Text>
-          <TextInput
-            style={[styles.input, errors.managerName && styles.inputError]}
-            value={managerName}
-            onChangeText={(t) => {
-              setManagerName(t);
-              clearError('managerName');
-            }}
-            placeholder="e.g. Vikram Rao"
-            placeholderTextColor="rgba(64, 73, 69, 0.6)"
-            autoCapitalize="words"
-          />
-          {errors.managerName ? <Text style={styles.errorText}>{errors.managerName}</Text> : null}
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Email</Text>
-          <TextInput
-            style={[styles.input, errors.managerEmail && styles.inputError]}
-            value={managerEmail}
-            onChangeText={(t) => {
-              setManagerEmail(t);
-              clearError('managerEmail');
-            }}
-            placeholder="manager@hotel.com"
-            placeholderTextColor="rgba(64, 73, 69, 0.6)"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {errors.managerEmail ? <Text style={styles.errorText}>{errors.managerEmail}</Text> : null}
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.label}>Password</Text>
-          <View style={[styles.passwordWrap, errors.managerPassword && styles.inputError]}>
+          <View style={styles.field}>
+            <Text style={styles.label}>Manager name</Text>
             <TextInput
-              style={styles.passwordInput}
-              value={managerPassword}
+              style={[styles.input, errors.managerName && styles.inputError]}
+              value={managerName}
               onChangeText={(t) => {
-                setManagerPassword(t);
-                clearError('managerPassword');
+                setManagerName(t);
+                clearError('managerName');
               }}
-              placeholder="Minimum 8 characters"
+              placeholder="e.g. Vikram Rao"
               placeholderTextColor="rgba(64, 73, 69, 0.6)"
-              secureTextEntry={!showPassword}
+              autoCapitalize="words"
+            />
+            {errors.managerName ? <Text style={styles.errorText}>{errors.managerName}</Text> : null}
+          </View>
+
+          <View style={styles.field}>
+            <Text style={styles.label}>Email</Text>
+            <TextInput
+              style={[styles.input, errors.managerEmail && styles.inputError]}
+              value={managerEmail}
+              onChangeText={(t) => {
+                setManagerEmail(t);
+                clearError('managerEmail');
+              }}
+              placeholder="manager@hotel.com"
+              placeholderTextColor="rgba(64, 73, 69, 0.6)"
+              keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
             />
-            <Pressable
-              onPress={() => setShowPassword((prev) => !prev)}
-              style={styles.eyeBtn}
-              hitSlop={6}
-            >
-              <MaterialIcons
-                name={showPassword ? 'visibility-off' : 'visibility'}
-                size={18}
-                color={colors.onSurfaceVariant}
-              />
-            </Pressable>
+            {errors.managerEmail ? <Text style={styles.errorText}>{errors.managerEmail}</Text> : null}
           </View>
-          {errors.managerPassword ? (
-            <Text style={styles.errorText}>{errors.managerPassword}</Text>
-          ) : null}
-        </View>
-      </View>
 
-      {/* Actions */}
+          <View style={styles.field}>
+            <Text style={styles.label}>Password</Text>
+            <View style={[styles.passwordWrap, errors.managerPassword && styles.inputError]}>
+              <TextInput
+                style={styles.passwordInput}
+                value={managerPassword}
+                onChangeText={(t) => {
+                  setManagerPassword(t);
+                  clearError('managerPassword');
+                }}
+                placeholder="Minimum 8 characters"
+                placeholderTextColor="rgba(64, 73, 69, 0.6)"
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <Pressable
+                onPress={() => setShowPassword((prev) => !prev)}
+                style={styles.eyeBtn}
+                hitSlop={6}
+              >
+                <MaterialIcons
+                  name={showPassword ? 'visibility-off' : 'visibility'}
+                  size={18}
+                  color={colors.onSurfaceVariant}
+                />
+              </Pressable>
+            </View>
+            {errors.managerPassword ? (
+              <Text style={styles.errorText}>{errors.managerPassword}</Text>
+            ) : null}
+          </View>
+        </View>
+      ) : null}
+
       <View style={styles.footerActions}>
         <Pressable onPress={onCancel} style={styles.cancelBtn}>
           <Text style={styles.cancelBtnText}>Cancel</Text>
@@ -359,7 +437,9 @@ export function OwnerCreateHotelScreen({
           {isSubmitting ? (
             <ActivityIndicator size="small" color={colors.onPrimary} />
           ) : (
-            <Text style={styles.submitBtnText}>Create hotel</Text>
+            <Text style={styles.submitBtnText}>
+              {isEditing ? 'Save changes' : 'Create hotel'}
+            </Text>
           )}
         </Pressable>
       </View>
@@ -369,7 +449,7 @@ export function OwnerCreateHotelScreen({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 16, paddingBottom: 36 },
+  container: { padding: 16, gap: 16, paddingBottom: 112 },
   backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   backText: { ...typography.labelMd, color: colors.primary },
   pageHeader: { gap: 4 },
@@ -386,7 +466,9 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { ...typography.titleSm, color: colors.onSurface },
   field: { gap: 6 },
+  labelRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   label: { ...typography.labelMd, color: colors.onSurface },
+  optionalTag: { ...typography.labelSm, color: colors.onSurfaceVariant },
   input: {
     minHeight: 44,
     borderRadius: radii.default,
@@ -418,10 +500,7 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
   },
-  serviceOptionActive: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
+  serviceOptionActive: { borderColor: colors.primary, backgroundColor: colors.primary },
   serviceOptionText: { ...typography.labelSm, color: colors.onSurface, textAlign: 'center' },
   serviceOptionTextActive: { color: colors.onPrimary },
   passwordWrap: {
@@ -440,13 +519,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  eyeBtn: {
-    width: 38,
-    height: 38,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 2,
-  },
+  eyeBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center', marginRight: 2 },
   footerActions: { flexDirection: 'row', gap: 10, marginTop: 4 },
   cancelBtn: {
     flex: 1,

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
+import { getApiErrorMessage } from '../../api';
 import { AuthShell, ToastState } from '../../components/AuthShell';
 import { colors, radii, shadows, spacing, typography } from '../../theme/tokens';
 
@@ -19,7 +20,6 @@ export interface SignupScreenProps {
     ownerName: string;
     email: string;
     password: string;
-    gstNumber?: string;
   }) => Promise<void> | void;
   onNavigateToLogin?: () => void;
 }
@@ -28,7 +28,6 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
   const [ownerName, setOwnerName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [gstNumber, setGstNumber] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
   const [focusedField, setFocusedField] = useState<string | null>(null);
@@ -56,7 +55,6 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
   const handleSubmit = async () => {
     const trimmedName = ownerName.trim();
     const trimmedEmail = email.trim();
-    const trimmedGst = gstNumber.trim().toUpperCase();
 
     const okName = trimmedName.length >= 2;
     const okEmail = EMAIL_REGEX.test(trimmedEmail);
@@ -77,15 +75,12 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
           ownerName: trimmedName,
           email: trimmedEmail,
           password,
-          gstNumber: trimmedGst || undefined,
         });
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 450));
       }
-      setSuccessMessage(`Account created for ${trimmedName}. Details sent to ${trimmedEmail}.`);
+      setSuccessMessage(`Account created for ${trimmedName}. You can now sign in with ${trimmedEmail}.`);
       showToast('Account registered');
-    } catch {
-      showToast('Unable to create account. Please try again.', true);
+    } catch (err) {
+      showToast(getApiErrorMessage(err, 'Unable to create account. Please try again.'), true);
     } finally {
       setIsSubmitting(false);
     }
@@ -117,12 +112,7 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
           <View style={styles.alertContent}>
             <Text style={styles.alertSuccessText}>{successMessage}</Text>
             {onNavigateToLogin ? (
-              <Pressable
-                onPress={onNavigateToLogin}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel="Go to sign in"
-              >
+              <Pressable onPress={onNavigateToLogin} hitSlop={6}>
                 <Text style={styles.alertLink}>Go to sign in →</Text>
               </Pressable>
             ) : null}
@@ -131,7 +121,6 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
       ) : null}
 
       <View style={styles.form}>
-        {/* Owner name */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Owner name</Text>
           <View
@@ -162,17 +151,13 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
               returnKeyType="next"
               onFocus={() => setFocusedField('name')}
               onBlur={() => setFocusedField(null)}
-              accessibilityLabel="Owner name"
             />
           </View>
           {ownerNameError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">
-              Enter owner name.
-            </Text>
+            <Text style={styles.errorText}>Enter owner name.</Text>
           ) : null}
         </View>
 
-        {/* Email */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Email</Text>
           <View
@@ -205,17 +190,13 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
               returnKeyType="next"
               onFocus={() => setFocusedField('email')}
               onBlur={() => setFocusedField(null)}
-              accessibilityLabel="Email"
             />
           </View>
           {emailError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">
-              Enter a valid email address.
-            </Text>
+            <Text style={styles.errorText}>Enter a valid email address.</Text>
           ) : null}
         </View>
 
-        {/* Password */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Password</Text>
           <View
@@ -239,17 +220,15 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
               autoComplete="new-password"
               autoCorrect={false}
               textContentType="newPassword"
-              returnKeyType="next"
+              returnKeyType="done"
+              onSubmitEditing={handleSubmit}
               onFocus={() => setFocusedField('password')}
               onBlur={() => setFocusedField(null)}
-              accessibilityLabel="Password"
             />
             <Pressable
               onPress={() => setShowPassword((prev) => !prev)}
               style={styles.eyeButton}
               hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
             >
               <MaterialIcons
                 name={showPassword ? 'visibility-off' : 'visibility'}
@@ -259,49 +238,10 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
             </Pressable>
           </View>
           {passwordError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">
-              Password must be at least 8 characters.
-            </Text>
+            <Text style={styles.errorText}>Password must be at least 8 characters.</Text>
           ) : null}
         </View>
 
-        {/* GST no (Optional) */}
-        <View style={styles.fieldGroup}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>GST no</Text>
-            <Text style={styles.optionalTag}>Optional</Text>
-          </View>
-          <View
-            style={[
-              styles.inputWrapper,
-              focusedField === 'gst' && styles.inputWrapperFocused,
-            ]}
-          >
-            <MaterialIcons
-              name="receipt-long"
-              size={18}
-              color={focusedField === 'gst' ? colors.primary : colors.onSurfaceVariant}
-              style={styles.leadingIcon}
-            />
-            <TextInput
-              style={[styles.input, styles.monoInput]}
-              value={gstNumber}
-              onChangeText={(text) => setGstNumber(text.toUpperCase())}
-              placeholder="e.g. 22AAAAA0000A1Z5"
-              placeholderTextColor="rgba(64, 73, 69, 0.65)"
-              autoCapitalize="characters"
-              autoCorrect={false}
-              maxLength={15}
-              returnKeyType="done"
-              onSubmitEditing={handleSubmit}
-              onFocus={() => setFocusedField('gst')}
-              onBlur={() => setFocusedField(null)}
-              accessibilityLabel="GST number (optional)"
-            />
-          </View>
-        </View>
-
-        {/* Submit */}
         <Pressable
           onPress={handleSubmit}
           disabled={isSubmitting}
@@ -310,9 +250,6 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
             pressed && !isSubmitting && styles.submitButtonPressed,
             isSubmitting && styles.submitButtonDisabled,
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="Register hotel"
-          accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
         >
           {isSubmitting ? (
             <>
@@ -325,7 +262,6 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
         </Pressable>
       </View>
 
-      {/* Card Footer */}
       <View style={styles.cardFooter}>
         <Text style={styles.cardFooterText}>
           Already registered?{' '}
@@ -339,18 +275,9 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
 }
 
 const styles = StyleSheet.create({
-  cardHeader: {
-    marginBottom: 20,
-    gap: 4,
-  },
-  headline: {
-    ...typography.headlineLgMobile,
-    color: colors.onSurface,
-  },
-  subtitle: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-  },
+  cardHeader: { marginBottom: 20, gap: 4 },
+  headline: { ...typography.headlineLgMobile, color: colors.onSurface },
+  subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant },
   alertSuccess: {
     marginBottom: 16,
     flexDirection: 'row',
@@ -363,41 +290,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  alertIcon: {
-    marginTop: 1,
-  },
-  alertContent: {
-    flex: 1,
-    gap: 6,
-  },
-  alertSuccessText: {
-    ...typography.bodySm,
-    color: colors.onSuccessContainer,
-  },
-  alertLink: {
-    ...typography.labelSm,
-    color: colors.onSuccessContainer,
-    textDecorationLine: 'underline',
-  },
-  form: {
-    gap: 16,
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  label: {
-    ...typography.labelMd,
-    color: colors.onSurface,
-  },
-  optionalTag: {
-    ...typography.labelSm,
-    color: colors.onSurfaceVariant,
-  },
+  alertIcon: { marginTop: 1 },
+  alertContent: { flex: 1, gap: 6 },
+  alertSuccessText: { ...typography.bodySm, color: colors.onSuccessContainer },
+  alertLink: { ...typography.labelSm, color: colors.onSuccessContainer, textDecorationLine: 'underline' },
+  form: { gap: 16 },
+  fieldGroup: { gap: 6 },
+  label: { ...typography.labelMd, color: colors.onSurface },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -407,44 +306,13 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
   },
-  inputWrapperFocused: {
-    borderColor: colors.primary,
-    borderWidth: 1.5,
-  },
-  inputWrapperError: {
-    borderColor: colors.error,
-  },
-  leadingIcon: {
-    marginLeft: 12,
-    marginRight: 8,
-  },
-  input: {
-    flex: 1,
-    ...typography.bodyMd,
-    color: colors.onSurface,
-    paddingVertical: 10,
-    paddingRight: 14,
-  },
-  monoInput: {
-    ...typography.monoMd,
-    color: colors.onSurface,
-  },
-  passwordInput: {
-    paddingLeft: 14,
-    paddingRight: 4,
-  },
-  eyeButton: {
-    width: 36,
-    height: 36,
-    marginRight: 4,
-    borderRadius: radii.default,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  errorText: {
-    ...typography.bodySm,
-    color: colors.error,
-  },
+  inputWrapperFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  inputWrapperError: { borderColor: colors.error },
+  leadingIcon: { marginLeft: 12, marginRight: 8 },
+  input: { flex: 1, ...typography.bodyMd, color: colors.onSurface, paddingVertical: 10, paddingRight: 14 },
+  passwordInput: { paddingLeft: 14, paddingRight: 4 },
+  eyeButton: { width: 36, height: 36, marginRight: 4, borderRadius: radii.default, alignItems: 'center', justifyContent: 'center' },
+  errorText: { ...typography.bodySm, color: colors.error },
   submitButton: {
     marginTop: 4,
     minHeight: 48,
@@ -458,29 +326,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     ...shadows.card,
   },
-  submitButtonPressed: {
-    backgroundColor: colors.primaryContainer,
-  },
-  submitButtonDisabled: {
-    opacity: 0.65,
-  },
-  submitButtonText: {
-    ...typography.labelLg,
-    color: colors.onPrimary,
-  },
-  cardFooter: {
-    marginTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: colors.outlineVariant,
-    paddingTop: 16,
-    alignItems: 'center',
-  },
-  cardFooterText: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-  },
-  linkText: {
-    ...typography.labelLg,
-    color: colors.primary,
-  },
+  submitButtonPressed: { backgroundColor: colors.primaryContainer },
+  submitButtonDisabled: { opacity: 0.65 },
+  submitButtonText: { ...typography.labelLg, color: colors.onPrimary },
+  cardFooter: { marginTop: 20, borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: 16, alignItems: 'center' },
+  cardFooterText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+  linkText: { ...typography.labelLg, color: colors.primary },
 });

@@ -1,6 +1,9 @@
 import React from 'react';
 import {
+  ActivityIndicator,
+  Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -8,25 +11,65 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
+import { HotelCardSkeleton } from '../../components/SkeletonLoader';
 import { formatServiceType, OwnerHotel } from '../../types/owner';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
 
 interface OwnerDashboardScreenProps {
   hotels: OwnerHotel[];
+  loading?: boolean;
+  refreshing?: boolean;
+  deletingId?: string | null;
+  error?: string | null;
+  onRefresh?: () => void;
   onViewHotelDashboard: (hotel: OwnerHotel) => void;
+  onEditHotel: (hotel: OwnerHotel) => void;
+  onDeleteHotel: (hotelId: string) => void;
   onCreateHotel: () => void;
 }
 
 export function OwnerDashboardScreen({
   hotels,
+  loading = false,
+  refreshing = false,
+  deletingId = null,
+  error = null,
+  onRefresh,
   onViewHotelDashboard,
+  onEditHotel,
+  onDeleteHotel,
   onCreateHotel,
 }: OwnerDashboardScreenProps) {
+  const confirmDelete = (hotel: OwnerHotel) => {
+    Alert.alert(
+      'Delete hotel?',
+      `Permanently remove "${hotel.name}"?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => onDeleteHotel(hotel.id),
+        },
+      ]
+    );
+  };
+
   return (
     <ScrollView
       style={styles.scroll}
       contentContainerStyle={styles.container}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        ) : undefined
+      }
     >
       <View style={styles.headerRow}>
         <Text style={styles.heading}>Your hotels</Text>
@@ -42,7 +85,21 @@ export function OwnerDashboardScreen({
         </Pressable>
       </View>
 
-      {hotels.length === 0 ? (
+      {error ? (
+        <View style={styles.errorBanner}>
+          <MaterialIcons name="error-outline" size={18} color={colors.error} />
+          <Text style={styles.errorText}>{error}</Text>
+          {onRefresh ? (
+            <Pressable onPress={onRefresh} hitSlop={6}>
+              <Text style={styles.retryText}>Retry</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {loading && hotels.length === 0 ? (
+        <HotelCardSkeleton count={3} />
+      ) : hotels.length === 0 ? (
         <View style={styles.emptyCard}>
           <MaterialIcons name="apartment" size={32} color={colors.outline} />
           <Text style={styles.emptyTitle}>No hotels yet</Text>
@@ -87,18 +144,48 @@ export function OwnerDashboardScreen({
                     <Text style={styles.metaMono}>{hotel.totalRooms} rooms</Text>
                   </View>
                 ) : null}
+                {hotel.gstNo ? (
+                  <View style={styles.gstBadge}>
+                    <Text style={styles.gstText}>GST: {hotel.gstNo}</Text>
+                  </View>
+                ) : null}
               </View>
 
-              <Pressable
-                onPress={() => onViewHotelDashboard(hotel)}
-                style={({ pressed }) => [
-                  styles.viewDashboardBtn,
-                  pressed && styles.viewDashboardBtnPressed,
-                ]}
-              >
-                <Text style={styles.viewDashboardText}>View dashboard</Text>
-                <MaterialIcons name="arrow-forward" size={16} color={colors.onPrimary} />
-              </Pressable>
+              <View style={styles.actionsRow}>
+                <Pressable
+                  onPress={() => onViewHotelDashboard(hotel)}
+                  style={({ pressed }) => [
+                    styles.viewDashboardBtn,
+                    pressed && styles.viewDashboardBtnPressed,
+                  ]}
+                >
+                  <Text style={styles.viewDashboardText}>View dashboard</Text>
+                  <MaterialIcons name="arrow-forward" size={16} color={colors.onPrimary} />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => onEditHotel(hotel)}
+                  style={styles.editBtn}
+                  hitSlop={6}
+                  accessibilityLabel={`Edit ${hotel.name}`}
+                >
+                  <MaterialIcons name="edit" size={18} color={colors.primary} />
+                </Pressable>
+
+                <Pressable
+                  onPress={() => confirmDelete(hotel)}
+                  disabled={deletingId === hotel.id}
+                  style={styles.deleteBtn}
+                  hitSlop={6}
+                  accessibilityLabel={`Delete ${hotel.name}`}
+                >
+                  {deletingId === hotel.id ? (
+                    <ActivityIndicator size="small" color={colors.error} />
+                  ) : (
+                    <MaterialIcons name="delete-outline" size={18} color={colors.error} />
+                  )}
+                </Pressable>
+              </View>
             </View>
           ))}
         </View>
@@ -109,13 +196,8 @@ export function OwnerDashboardScreen({
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 16, paddingBottom: 32 },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
+  container: { padding: 16, gap: 16, paddingBottom: 108 },
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   heading: { ...typography.headlineSm, color: colors.onSurface },
   createBtn: {
     flexDirection: 'row',
@@ -128,6 +210,16 @@ const styles = StyleSheet.create({
   },
   createBtnPressed: { backgroundColor: colors.primaryContainer },
   createBtnText: { ...typography.labelMd, color: colors.onPrimary },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radii.default,
+    backgroundColor: colors.errorContainer,
+    padding: 12,
+  },
+  errorText: { ...typography.bodySm, color: colors.onErrorContainer, flex: 1 },
+  retryText: { ...typography.labelMd, color: colors.primary },
   emptyCard: {
     borderRadius: radii.md,
     borderWidth: 1,
@@ -175,15 +267,25 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
     borderTopWidth: 1,
     borderTopColor: colors.surfaceContainer,
     paddingTop: 12,
+    alignItems: 'center',
   },
   metaChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { ...typography.labelSm, color: colors.onSurfaceVariant },
   metaMono: { ...typography.monoSm, color: colors.onSurfaceVariant },
+  gstBadge: {
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceContainerLow,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  gstText: { ...typography.monoSm, fontSize: 10, color: colors.primary },
+  actionsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   viewDashboardBtn: {
+    flex: 1,
     minHeight: 44,
     borderRadius: radii.default,
     backgroundColor: colors.primary,
@@ -194,4 +296,20 @@ const styles = StyleSheet.create({
   },
   viewDashboardBtnPressed: { backgroundColor: colors.primaryContainer },
   viewDashboardText: { ...typography.labelLg, color: colors.onPrimary },
+  editBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.default,
+    backgroundColor: colors.surfaceVariant,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.default,
+    backgroundColor: colors.errorContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });

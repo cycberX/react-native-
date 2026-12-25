@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
+import { getApiErrorMessage } from '../../api';
 import { AuthShell, ToastState } from '../../components/AuthShell';
 import { colors, radii, shadows, spacing, typography } from '../../theme/tokens';
 

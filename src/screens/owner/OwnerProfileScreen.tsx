@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,30 +12,114 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
+import { apiRegistry, getApiErrorMessage } from '../../api';
+import { ProfileSkeleton } from '../../components/SkeletonLoader';
+import { useAuth } from '../../context/AuthContext';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
 
 export function OwnerProfileScreen() {
-  const [ownerName, setOwnerName] = useState('Elena Rostova');
-  const [primaryPhone, setPrimaryPhone] = useState('+91 98200 11223');
-  const [secondaryPhone, setSecondaryPhone] = useState('+91 98200 44556');
-  const [headquarterAddress, setHeadquarterAddress] = useState(
-    '14 Marine Drive, Nariman Point, Mumbai 400021'
-  );
-  const [personalAddress, setPersonalAddress] = useState(
-    '7B Sea View Residency, Malabar Hill, Mumbai 400006'
-  );
-  const email = 'owner@hotelgroup.com';
+  const { user, updateProfile } = useAuth();
 
-  const handleSave = () => {
-    Alert.alert('Profile updated', 'Your owner profile details have been saved.');
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [ownerName, setOwnerName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [role, setRole] = useState<string>(user?.role || 'owner');
+  const [primaryPhone, setPrimaryPhone] = useState('');
+  const [secondaryPhone, setSecondaryPhone] = useState('');
+  const [headquarterAddress, setHeadquarterAddress] = useState('');
+  const [personalAddress, setPersonalAddress] = useState('');
+
+  const fetchProfile = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await apiRegistry.profile.get();
+      const p = res.data;
+      setOwnerName(p.name || '');
+      setEmail(p.email || '');
+      setRole(p.role || 'owner');
+      setPrimaryPhone(p.phone || '');
+      setSecondaryPhone(p.secondaryPhone || '');
+      setHeadquarterAddress(p.headquarterAddress || '');
+      setPersonalAddress(p.personalAddress || '');
+      updateProfile({
+        name: p.name,
+        email: p.email,
+      });
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Failed to load profile.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [updateProfile]);
+
+  useEffect(() => {
+    void fetchProfile(false);
+  }, [fetchProfile]);
+
+  const handleSave = async () => {
+    const trimmedName = ownerName.trim();
+    if (!trimmedName) {
+      Alert.alert('Required', 'Owner name cannot be empty.');
+      return;
+    }
+
+    const trimmedPersonal = personalAddress.trim();
+    const trimmedHq = headquarterAddress.trim();
+
+    if (trimmedPersonal && trimmedPersonal.length < 3) {
+      Alert.alert('Invalid address', 'Personal address must be at least 3 characters.');
+      return;
+    }
+    if (trimmedHq && trimmedHq.length < 3) {
+      Alert.alert('Invalid address', 'Headquarter address must be at least 3 characters.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const res = await apiRegistry.profile.update({
+        name: trimmedName,
+        phone: primaryPhone.trim() || null,
+        secondaryPhone: secondaryPhone.trim() || null,
+        personalAddress: trimmedPersonal || null,
+        ...(role === 'owner' ? { headquarterAddress: trimmedHq || null } : {}),
+      });
+      const updated = res.data;
+      setOwnerName(updated.name || trimmedName);
+      setPrimaryPhone(updated.phone || '');
+      setSecondaryPhone(updated.secondaryPhone || '');
+      setPersonalAddress(updated.personalAddress || '');
+      setHeadquarterAddress(updated.headquarterAddress || '');
+      updateProfile({ name: updated.name || trimmedName });
+      Alert.alert('Profile updated', res.message || 'Your profile details have been saved.');
+    } catch (err) {
+      Alert.alert('Update failed', getApiErrorMessage(err, 'Could not update profile.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const initials = ownerName
+  const initials = (ownerName || email || 'U')
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
     .map((p) => p[0].toUpperCase())
     .join('');
+
+  if (loading) {
+    return (
+      <ScrollView style={styles.scroll} showsVerticalScrollIndicator={false}>
+        <ProfileSkeleton />
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView
@@ -41,31 +127,51 @@ export function OwnerProfileScreen() {
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={() => void fetchProfile(true)}
+          colors={[colors.primary]}
+          tintColor={colors.primary}
+        />
+      }
     >
+      {error ? (
+        <View style={styles.errorBanner}>
+          <MaterialIcons name="error-outline" size={18} color={colors.error} />
+          <Text style={styles.errorBannerText}>{error}</Text>
+          <Pressable onPress={() => void fetchProfile(false)} hitSlop={6}>
+            <Text style={styles.retryText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       <View style={styles.avatarCard}>
         <View style={styles.avatar}>
           <Text style={styles.avatarText}>{initials || 'OW'}</Text>
         </View>
         <View style={styles.avatarMeta}>
-          <Text style={styles.userName}>{ownerName}</Text>
-          <Text style={styles.userEmail}>{email}</Text>
+          <Text style={styles.userName}>{ownerName || '—'}</Text>
+          <Text style={styles.userEmail}>{email || '—'}</Text>
           <View style={styles.roleBadge}>
-            <Text style={styles.roleBadgeText}>OWNER</Text>
+            <Text style={styles.roleBadgeText}>{String(role).toUpperCase()}</Text>
           </View>
         </View>
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Owner details</Text>
+        <Text style={styles.sectionTitle}>Profile details</Text>
 
-        {/* Owner name */}
         <View style={styles.field}>
-          <Text style={styles.label}>Owner name</Text>
+          <Text style={styles.label}>
+            {role === 'owner' ? 'Owner name' : 'Full name'}
+          </Text>
           <TextInput
             style={styles.input}
             value={ownerName}
             onChangeText={setOwnerName}
-            placeholder="Enter owner name"
+            placeholder="Enter your name"
+            placeholderTextColor="rgba(64, 73, 69, 0.6)"
           />
         </View>
 
@@ -76,7 +182,7 @@ export function OwnerProfileScreen() {
             <Text style={styles.readOnlyTag}>Read-only</Text>
           </View>
           <View style={[styles.input, styles.inputDisabled]}>
-            <Text style={styles.disabledText}>{email}</Text>
+            <Text style={styles.disabledText}>{email || '—'}</Text>
             <MaterialIcons name="lock-outline" size={16} color={colors.outline} />
           </View>
         </View>
@@ -89,7 +195,8 @@ export function OwnerProfileScreen() {
             value={primaryPhone}
             onChangeText={setPrimaryPhone}
             keyboardType="phone-pad"
-            placeholder="+91 98200 00000"
+            placeholder="Add primary phone"
+            placeholderTextColor="rgba(64, 73, 69, 0.6)"
           />
         </View>
 
@@ -101,24 +208,28 @@ export function OwnerProfileScreen() {
             value={secondaryPhone}
             onChangeText={setSecondaryPhone}
             keyboardType="phone-pad"
-            placeholder="+91 98200 00000"
+            placeholder="Add secondary phone"
+            placeholderTextColor="rgba(64, 73, 69, 0.6)"
           />
         </View>
 
-        {/* Headquarter address */}
-        <View style={styles.field}>
-          <View style={styles.labelRow}>
-            <Text style={styles.label}>Headquarter address</Text>
-            <Text style={styles.ownerOnlyTag}>Owner only</Text>
+        {/* Headquarter address (Owner only) */}
+        {role === 'owner' ? (
+          <View style={styles.field}>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Headquarter address</Text>
+              <Text style={styles.ownerOnlyTag}>Owner only</Text>
+            </View>
+            <TextInput
+              style={[styles.input, styles.multiline]}
+              value={headquarterAddress}
+              onChangeText={setHeadquarterAddress}
+              multiline
+              placeholder="Registered headquarter address"
+              placeholderTextColor="rgba(64, 73, 69, 0.6)"
+            />
           </View>
-          <TextInput
-            style={[styles.input, styles.multiline]}
-            value={headquarterAddress}
-            onChangeText={setHeadquarterAddress}
-            multiline
-            placeholder="Registered headquarter address"
-          />
-        </View>
+        ) : null}
 
         {/* Personal address */}
         <View style={styles.field}>
@@ -129,11 +240,20 @@ export function OwnerProfileScreen() {
             onChangeText={setPersonalAddress}
             multiline
             placeholder="Your residential / personal address"
+            placeholderTextColor="rgba(64, 73, 69, 0.6)"
           />
         </View>
 
-        <Pressable onPress={handleSave} style={styles.saveBtn}>
-          <Text style={styles.saveBtnText}>Save changes</Text>
+        <Pressable
+          onPress={handleSave}
+          disabled={saving}
+          style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+        >
+          {saving ? (
+            <ActivityIndicator size="small" color={colors.onPrimary} />
+          ) : (
+            <Text style={styles.saveBtnText}>Save changes</Text>
+          )}
         </Pressable>
       </View>
     </ScrollView>
@@ -141,8 +261,26 @@ export function OwnerProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  center: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+  },
+  loadingText: { ...typography.bodySm, color: colors.onSurfaceVariant },
   scroll: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 16, paddingBottom: 32 },
+  container: { padding: 16, gap: 16, paddingBottom: 108 },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radii.default,
+    backgroundColor: colors.errorContainer,
+    padding: 12,
+  },
+  errorBannerText: { ...typography.bodySm, color: colors.onErrorContainer, flex: 1 },
+  retryText: { ...typography.labelMd, color: colors.primary },
   avatarCard: {
     flexDirection: 'row',
     alignItems: 'center',

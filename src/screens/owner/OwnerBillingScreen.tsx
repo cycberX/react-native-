@@ -140,7 +140,7 @@ export function OwnerBillingScreen() {
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 16, paddingBottom: 32 },
+  container: { padding: 16, gap: 16, paddingBottom: 108 },
   planCard: {
     borderRadius: radii.md,
     backgroundColor: colors.primary,

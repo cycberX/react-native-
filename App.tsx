@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Alert } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { Alata_400Regular } from '@expo-google-fonts/alata';
@@ -13,16 +14,31 @@ import {
   SplineSansMono_500Medium,
 } from '@expo-google-fonts/spline-sans-mono';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { apiRegistry, getApiErrorMessage } from './src/api';
+import { AnimatedSplashScreen } from './src/components/AnimatedSplashScreen';
 import { RoleSidebarShell } from './src/components/RoleSidebarShell';
+import { ScreenTransition } from './src/components/ScreenTransition';
 import { ROLE_CONFIGS, UserRole } from './src/config/roleNavigation';
+import { AppDataProvider } from './src/context/AppDataContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
+import { RealtimeProvider, useRealtime } from './src/context/RealtimeContext';
 import { ForgotPasswordScreen } from './src/screens/auth/ForgotPasswordScreen';
 import { LoginScreen } from './src/screens/auth/LoginScreen';
 import { OtpVerificationScreen } from './src/screens/auth/OtpVerificationScreen';
 import { ResetPasswordScreen } from './src/screens/auth/ResetPasswordScreen';
 import { SignupScreen } from './src/screens/auth/SignupScreen';
+import { ManagerAttendanceScreen } from './src/screens/manager/ManagerAttendanceScreen';
+import { ManagerBillDetailScreen } from './src/screens/manager/ManagerBillDetailScreen';
+import { ManagerBillsScreen } from './src/screens/manager/ManagerBillsScreen';
+import { ManagerCategoriesScreen } from './src/screens/manager/ManagerCategoriesScreen';
+import { ManagerCreateBillScreen } from './src/screens/manager/ManagerCreateBillScreen';
+import { ManagerDashboardScreen } from './src/screens/manager/ManagerDashboardScreen';
+import { ManagerMenuScreen } from './src/screens/manager/ManagerMenuScreen';
+import { ManagerProfileScreen } from './src/screens/manager/ManagerProfileScreen';
+import { ManagerQrCodesScreen } from './src/screens/manager/ManagerQrCodesScreen';
+import { ManagerStaffScreen } from './src/screens/manager/ManagerStaffScreen';
 import { OwnerBillingScreen } from './src/screens/owner/OwnerBillingScreen';
 import { OwnerCreateHotelScreen } from './src/screens/owner/OwnerCreateHotelScreen';
 import { OwnerDashboardScreen } from './src/screens/owner/OwnerDashboardScreen';
@@ -31,25 +47,43 @@ import { OwnerHotelsScreen } from './src/screens/owner/OwnerHotelsScreen';
 import { OwnerProfileScreen } from './src/screens/owner/OwnerProfileScreen';
 import { OwnerSettingsScreen } from './src/screens/owner/OwnerSettingsScreen';
 import { RolePlaceholderScreen } from './src/screens/shared/RolePlaceholderScreen';
-import { INITIAL_OWNER_HOTELS, OwnerHotel } from './src/types/owner';
-import { colors } from './src/theme/tokens';
+import { BillRecord } from './src/types/bills';
+import { mapApiHotelToOwnerHotel, OwnerHotel } from './src/types/owner';
 
 type AuthRoute = 'login' | 'signup' | 'forgotPassword' | 'verifyOtp' | 'resetPassword';
 
 const queryClient = new QueryClient();
 
-export default function App() {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+function normalizeAppRole(raw?: string): UserRole {
+  if (raw && raw in ROLE_CONFIGS) {
+    return raw as UserRole;
+  }
+  return 'owner';
+}
+
+function AppContent() {
+  const { user, isAuthenticated, isHydrated, login, signup, logout, switchRole } = useAuth();
+  const { updateGuestPaymentStatus } = useRealtime();
+  const [showSplash, setShowSplash] = useState(true);
   const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
   const [recoveryEmail, setRecoveryEmail] = useState('');
-  const [userEmail, setUserEmail] = useState('owner@hotelgroup.com');
+  const [resetToken, setResetToken] = useState('');
 
-  const [role, setRole] = useState<UserRole>('owner');
   const [activeRoute, setActiveRoute] = useState<string>(ROLE_CONFIGS.owner.defaultRoute);
 
-  const [hotels, setHotels] = useState<OwnerHotel[]>(INITIAL_OWNER_HOTELS);
+  // Real Owner Hotels state from GET /api/v1/hotels/
+  const [hotels, setHotels] = useState<OwnerHotel[]>([]);
+  const [hotelsLoading, setHotelsLoading] = useState(false);
+  const [hotelsRefreshing, setHotelsRefreshing] = useState(false);
+  const [hotelsError, setHotelsError] = useState<string | null>(null);
+  const [deletingHotelId, setDeletingHotelId] = useState<string | null>(null);
+
   const [selectedHotel, setSelectedHotel] = useState<OwnerHotel | null>(null);
+  const [editingHotel, setEditingHotel] = useState<OwnerHotel | null>(null);
+  const [isInHotelDashboard, setIsInHotelDashboard] = useState(false);
   const [previousRoute, setPreviousRoute] = useState<string>('owner_dashboard');
+
+  const [selectedBill, setSelectedBill] = useState<BillRecord | null>(null);
 
   const [fontsLoaded] = useFonts({
     Alata_400Regular,
@@ -61,33 +95,142 @@ export default function App() {
     SplineSansMono_500Medium,
   });
 
-  if (!fontsLoaded) {
+  const role = normalizeAppRole(user?.role);
+  const effectiveRole: UserRole =
+    role === 'owner' && isInHotelDashboard ? 'manager' : role;
+
+  const fetchOwnerHotels = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setHotelsRefreshing(true);
+    else setHotelsLoading(true);
+    setHotelsError(null);
+    try {
+      const res = await apiRegistry.hotels.list();
+      const mapped = (res.data ?? []).map(mapApiHotelToOwnerHotel);
+      setHotels(mapped);
+    } catch (err) {
+      setHotelsError(getApiErrorMessage(err, 'Failed to load hotels.'));
+    } finally {
+      setHotelsLoading(false);
+      setHotelsRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isAuthenticated && user?.role) {
+      const nextRole = normalizeAppRole(user.role);
+      setActiveRoute(ROLE_CONFIGS[nextRole].defaultRoute);
+      if (nextRole === 'owner') {
+        void fetchOwnerHotels(false);
+      } else if (user.hotelId) {
+        // Hydrate full hotel details (tables/rooms/city/name) for manager, waiter, billing, chef, receptionist
+        void apiRegistry.hotels
+          .getById(user.hotelId)
+          .then((res) => {
+            if (res.data) {
+              setSelectedHotel(mapApiHotelToOwnerHotel(res.data));
+            }
+          })
+          .catch(() => {
+            if (user.hotel) {
+              setSelectedHotel({
+                id: user.hotel.id,
+                name: user.hotel.name,
+                slug: user.hotel.slug,
+                city: '',
+                pinCode: '',
+                fullAddress: '',
+                serviceType: 'both',
+                totalTables: 0,
+                totalRooms: 0,
+                managerName: user.name,
+                status: 'Active',
+              });
+            }
+          });
+      }
+    } else if (!isAuthenticated) {
+      setHotels([]);
+      setSelectedHotel(null);
+      setEditingHotel(null);
+      setIsInHotelDashboard(false);
+    }
+  }, [isAuthenticated, user?.role, user?.hotelId, user?.hotel, user?.name, fetchOwnerHotels]);
+
+  if (showSplash || !fontsLoaded || !isHydrated) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="small" color={colors.primary} />
-        <StatusBar style="dark" />
-      </View>
+      <>
+        <AnimatedSplashScreen
+          ready={fontsLoaded && isHydrated}
+          onFinish={() => setShowSplash(false)}
+        />
+        <StatusBar style="light" />
+      </>
     );
   }
 
-  const handleSignIn = async ({ email }: { email: string }) => {
-    setUserEmail(email);
-    setRole('owner');
-    setActiveRoute(ROLE_CONFIGS.owner.defaultRoute);
-    setIsAuthenticated(true);
-  };
-
-  const handleSignOut = () => {
-    setIsAuthenticated(false);
-    setAuthRoute('login');
-  };
-
-  const handleSwitchRole = (nextRole: UserRole) => {
-    setRole(nextRole);
+  const handleSignIn = async ({ email, password }: { email: string; password: string }) => {
+    const loggedInUser = await login(email, password);
+    const nextRole = normalizeAppRole(loggedInUser.role);
     setActiveRoute(ROLE_CONFIGS[nextRole].defaultRoute);
   };
 
+  const handleSignup = async (data: {
+    ownerName: string;
+    email: string;
+    password: string;
+  }) => {
+    await signup({
+      name: data.ownerName,
+      email: data.email,
+      password: data.password,
+    });
+  };
+
+  const handleForgotPassword = async (email: string) => {
+    setRecoveryEmail(email);
+    await apiRegistry.auth.forgotPassword({ email });
+  };
+
+  const handleVerifyOtp = async (otp: string) => {
+    const res = await apiRegistry.auth.verifyOtp({
+      email: recoveryEmail,
+      otp,
+      purpose: 'password-reset',
+    });
+    if (res.resetToken) {
+      setResetToken(res.resetToken);
+    }
+  };
+
+  const handleResendOtp = async () => {
+    if (!recoveryEmail) return;
+    await apiRegistry.auth.forgotPassword({ email: recoveryEmail });
+  };
+
+  const handleResetPassword = async (newPassword: string) => {
+    if (!resetToken) {
+      throw new Error('Reset session expired. Please request a new OTP code.');
+    }
+    await apiRegistry.auth.resetPassword({
+      resetToken,
+      newPassword,
+    });
+    setResetToken('');
+  };
+
+  const handleSignOut = () => {
+    void logout();
+    setAuthRoute('login');
+  };
+
   const openCreateHotel = (fromRoute: string) => {
+    setEditingHotel(null);
+    setPreviousRoute(fromRoute);
+    setActiveRoute('owner_create_hotel');
+  };
+
+  const openEditHotel = (hotel: OwnerHotel, fromRoute: string) => {
+    setEditingHotel(hotel);
     setPreviousRoute(fromRoute);
     setActiveRoute('owner_create_hotel');
   };
@@ -95,26 +238,83 @@ export default function App() {
   const openHotelDashboard = (hotel: OwnerHotel, fromRoute: string) => {
     setSelectedHotel(hotel);
     setPreviousRoute(fromRoute);
-    setActiveRoute('owner_hotel_dashboard');
+    setIsInHotelDashboard(true);
+    setActiveRoute(ROLE_CONFIGS.manager.defaultRoute);
+  };
+
+  const handleBackToOwnerDashboard = () => {
+    setIsInHotelDashboard(false);
+    setSelectedHotel(null);
+    setEditingHotel(null);
+    setActiveRoute(ROLE_CONFIGS.owner.defaultRoute);
   };
 
   const handleCreateHotel = (newHotel: OwnerHotel) => {
     setHotels((prev) => [newHotel, ...prev]);
+    setEditingHotel(null);
     setActiveRoute(previousRoute);
+    Alert.alert('Hotel created', `${newHotel.name} has been added to your workspace.`);
   };
 
-  const handleDeleteHotel = (hotelId: string) => {
-    setHotels((prev) => prev.filter((h) => h.id !== hotelId));
+  const handleUpdateHotel = (updatedHotel: OwnerHotel) => {
+    setHotels((prev) => prev.map((h) => (h.id === updatedHotel.id ? updatedHotel : h)));
+    if (selectedHotel?.id === updatedHotel.id) {
+      setSelectedHotel(updatedHotel);
+    }
+    setEditingHotel(null);
+    setActiveRoute(previousRoute);
+    Alert.alert('Hotel updated', `${updatedHotel.name} has been updated.`);
+  };
+
+  const handleDeleteHotel = async (hotelId: string) => {
+    setDeletingHotelId(hotelId);
+    try {
+      await apiRegistry.hotels.remove(hotelId);
+      setHotels((prev) => prev.filter((h) => h.id !== hotelId));
+      if (selectedHotel?.id === hotelId) {
+        setSelectedHotel(null);
+        setActiveRoute('owner_dashboard');
+      }
+      Alert.alert('Hotel deleted', 'The hotel has been removed.');
+    } catch (err) {
+      Alert.alert('Delete failed', getApiErrorMessage(err, 'Could not delete hotel.'));
+    } finally {
+      setDeletingHotelId(null);
+    }
+  };
+
+  const handleMarkBillPaid = async (billId: string) => {
+    if (selectedBill?.sessionId) {
+      try {
+        await updateGuestPaymentStatus(selectedBill.sessionId, { paymentStatus: 'paid' });
+        setSelectedBill((prev) => (prev ? { ...prev, status: 'Paid' } : prev));
+      } catch (err) {
+        Alert.alert('Update failed', getApiErrorMessage(err, 'Could not update payment status.'));
+      }
+      return;
+    }
+    setSelectedBill((prev) => (prev && prev.id === billId ? { ...prev, status: 'Paid' } : prev));
+  };
+
+  const handleCreateBill = (newBill: BillRecord) => {
+    setSelectedBill(newBill);
+    setActiveRoute('manager_bill_detail');
   };
 
   const renderAuth = () => {
     switch (authRoute) {
       case 'signup':
-        return <SignupScreen onNavigateToLogin={() => setAuthRoute('login')} />;
+        return (
+          <SignupScreen
+            onSignup={handleSignup}
+            onNavigateToLogin={() => setAuthRoute('login')}
+          />
+        );
       case 'forgotPassword':
         return (
           <ForgotPasswordScreen
             initialEmail={recoveryEmail}
+            onSendCode={handleForgotPassword}
             onContinueToOtp={(email) => {
               setRecoveryEmail(email);
               setAuthRoute('verifyOtp');
@@ -126,13 +326,20 @@ export default function App() {
         return (
           <OtpVerificationScreen
             email={recoveryEmail || 'you@hotelgroup.com'}
+            onVerifyOtp={handleVerifyOtp}
+            onResendOtp={handleResendOtp}
             onContinueToReset={() => setAuthRoute('resetPassword')}
             onBackToForgot={() => setAuthRoute('forgotPassword')}
             onBackToLogin={() => setAuthRoute('login')}
           />
         );
       case 'resetPassword':
-        return <ResetPasswordScreen onGoToLogin={() => setAuthRoute('login')} />;
+        return (
+          <ResetPasswordScreen
+            onResetPassword={handleResetPassword}
+            onGoToLogin={() => setAuthRoute('login')}
+          />
+        );
       case 'login':
       default:
         return (
@@ -149,13 +356,18 @@ export default function App() {
   };
 
   const renderRoleContent = () => {
-    if (role === 'owner') {
+    if (effectiveRole === 'owner') {
       switch (activeRoute) {
         case 'owner_create_hotel':
           return (
             <OwnerCreateHotelScreen
+              editingHotel={editingHotel}
               onCreateHotel={handleCreateHotel}
-              onCancel={() => setActiveRoute(previousRoute)}
+              onUpdateHotel={handleUpdateHotel}
+              onCancel={() => {
+                setEditingHotel(null);
+                setActiveRoute(previousRoute);
+              }}
             />
           );
         case 'owner_hotel_dashboard':
@@ -167,7 +379,14 @@ export default function App() {
           ) : (
             <OwnerDashboardScreen
               hotels={hotels}
+              loading={hotelsLoading}
+              refreshing={hotelsRefreshing}
+              deletingId={deletingHotelId}
+              error={hotelsError}
+              onRefresh={() => void fetchOwnerHotels(true)}
               onViewHotelDashboard={(h) => openHotelDashboard(h, 'owner_dashboard')}
+              onEditHotel={(h) => openEditHotel(h, 'owner_dashboard')}
+              onDeleteHotel={(id) => void handleDeleteHotel(id)}
               onCreateHotel={() => openCreateHotel('owner_dashboard')}
             />
           );
@@ -175,9 +394,13 @@ export default function App() {
           return (
             <OwnerHotelsScreen
               hotels={hotels}
+              loading={hotelsLoading}
+              refreshing={hotelsRefreshing}
+              deletingId={deletingHotelId}
+              onRefresh={() => void fetchOwnerHotels(true)}
               onCreateHotelPress={() => openCreateHotel('owner_hotels')}
               onViewDashboard={(h) => openHotelDashboard(h, 'owner_hotels')}
-              onDeleteHotel={handleDeleteHotel}
+              onDeleteHotel={(id) => void handleDeleteHotel(id)}
             />
           );
         case 'owner_billing':
@@ -191,8 +414,99 @@ export default function App() {
           return (
             <OwnerDashboardScreen
               hotels={hotels}
+              loading={hotelsLoading}
+              refreshing={hotelsRefreshing}
+              deletingId={deletingHotelId}
+              error={hotelsError}
+              onRefresh={() => void fetchOwnerHotels(true)}
               onViewHotelDashboard={(h) => openHotelDashboard(h, 'owner_dashboard')}
+              onEditHotel={(h) => openEditHotel(h, 'owner_dashboard')}
+              onDeleteHotel={(id) => void handleDeleteHotel(id)}
               onCreateHotel={() => openCreateHotel('owner_dashboard')}
+            />
+          );
+      }
+    }
+
+    if (effectiveRole === 'manager') {
+      const managerHotelId = selectedHotel?.id || user?.hotelId || '';
+      switch (activeRoute) {
+        case 'manager_categories':
+          return (
+            <ManagerCategoriesScreen
+              hotelId={managerHotelId}
+              onSwitchToMenu={() => setActiveRoute('manager_menu')}
+            />
+          );
+        case 'manager_menu':
+          return (
+            <ManagerMenuScreen
+              hotelId={managerHotelId}
+              onSwitchToCategories={() => setActiveRoute('manager_categories')}
+            />
+          );
+        case 'manager_create_bill':
+          return (
+            <ManagerCreateBillScreen
+              hotelId={managerHotelId}
+              totalTables={selectedHotel?.totalTables || 0}
+              totalRooms={selectedHotel?.totalRooms || 0}
+              onCreateBill={handleCreateBill}
+              onCancel={() => setActiveRoute('manager_bills')}
+            />
+          );
+        case 'manager_bill_detail':
+          return selectedBill ? (
+            <ManagerBillDetailScreen
+              bill={selectedBill}
+              onBack={() => setActiveRoute('manager_bills')}
+              onMarkPaid={(id) => void handleMarkBillPaid(id)}
+            />
+          ) : (
+            <ManagerBillsScreen
+              onCreateBillPress={() => setActiveRoute('manager_create_bill')}
+              onSelectBill={(bill) => {
+                setSelectedBill(bill);
+                setActiveRoute('manager_bill_detail');
+              }}
+            />
+          );
+        case 'manager_bills':
+          return (
+            <ManagerBillsScreen
+              onCreateBillPress={() => setActiveRoute('manager_create_bill')}
+              onSelectBill={(bill) => {
+                setSelectedBill(bill);
+                setActiveRoute('manager_bill_detail');
+              }}
+            />
+          );
+        case 'manager_qr':
+          return (
+            <ManagerQrCodesScreen
+              hotelSlug={selectedHotel?.slug || user?.hotelSlug || 'hotel'}
+              hotelName={selectedHotel?.name || user?.property || 'Hotel'}
+              totalTables={selectedHotel?.totalTables || 0}
+              totalRooms={selectedHotel?.totalRooms || 0}
+            />
+          );
+        case 'manager_staff':
+          return <ManagerStaffScreen hotelId={managerHotelId} />;
+        case 'manager_attendance':
+          return <ManagerAttendanceScreen hotelId={managerHotelId} />;
+        case 'manager_profile':
+          return <OwnerProfileScreen />;
+        case 'manager_settings':
+          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+        case 'manager_dashboard':
+        default:
+          return (
+            <ManagerDashboardScreen
+              hotelId={managerHotelId}
+              hotelName={selectedHotel?.name || 'Hotel Workspace'}
+              totalTables={selectedHotel?.totalTables || 0}
+              totalRooms={selectedHotel?.totalRooms || 0}
+              onNavigate={setActiveRoute}
             />
           );
       }
@@ -203,50 +517,67 @@ export default function App() {
       <RolePlaceholderScreen
         role={role}
         routeLabel={activeItem?.label || 'Overview'}
-        onSwitchToOwner={() => handleSwitchRole('owner')}
+        onSwitchToOwner={() => switchRole('owner')}
       />
     );
   };
 
-  const roleConfig = ROLE_CONFIGS[role];
+  const roleConfig = ROLE_CONFIGS[effectiveRole];
   const currentNav = roleConfig.navItems.find((i) => i.key === activeRoute);
   const pageTitle =
     activeRoute === 'owner_create_hotel'
-      ? 'Create Hotel'
-      : activeRoute === 'owner_hotel_dashboard'
-      ? selectedHotel?.name || 'Hotel Dashboard'
+      ? editingHotel
+        ? 'Edit Hotel'
+        : 'Create Hotel'
+      : activeRoute === 'manager_create_bill'
+      ? 'Create Bill'
+      : activeRoute === 'manager_bill_detail'
+      ? selectedBill?.id || 'Bill Details'
       : currentNav?.label || roleConfig.label;
 
+  const pageSubtitle =
+    role === 'owner' && isInHotelDashboard && selectedHotel
+      ? selectedHotel.name
+      : roleConfig.subtitle;
+
+  return isAuthenticated ? (
+    <RoleSidebarShell
+      role={effectiveRole}
+      activeRoute={activeRoute}
+      pageTitle={pageTitle}
+      pageSubtitle={pageSubtitle}
+      userName={user?.name || 'Socialdine User'}
+      userEmail={user?.email || ''}
+      onSelectRoute={setActiveRoute}
+      onBackToOwnerDashboard={
+        user?.role === 'owner' ? handleBackToOwnerDashboard : undefined
+      }
+      onSignOut={handleSignOut}
+    >
+      <ScreenTransition routeKey={`${effectiveRole}:${activeRoute}`}>
+        {renderRoleContent()}
+      </ScreenTransition>
+    </RoleSidebarShell>
+  ) : (
+    <ScreenTransition routeKey={`auth:${authRoute}`}>
+      {renderAuth()}
+    </ScreenTransition>
+  );
+}
+
+export default function App() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        {isAuthenticated ? (
-          <RoleSidebarShell
-            role={role}
-            activeRoute={activeRoute}
-            pageTitle={pageTitle}
-            pageSubtitle={roleConfig.subtitle}
-            userEmail={userEmail}
-            onSelectRoute={setActiveRoute}
-            onSwitchRole={handleSwitchRole}
-            onSignOut={handleSignOut}
-          >
-            {renderRoleContent()}
-          </RoleSidebarShell>
-        ) : (
-          renderAuth()
-        )}
-        <StatusBar style="dark" />
+        <AuthProvider>
+          <AppDataProvider>
+            <RealtimeProvider>
+              <AppContent />
+              <StatusBar style="dark" />
+            </RealtimeProvider>
+          </AppDataProvider>
+        </AuthProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});

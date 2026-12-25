@@ -1,0 +1,605 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  Animated,
+  Easing,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { MaterialIcons } from '@expo/vector-icons';
+
+import { apiRegistry, getApiErrorMessage, type ApiMenuItem } from '../../api';
+import { SkeletonBox } from '../../components/SkeletonLoader';
+import { BillRecord, BillStatus } from '../../types/bills';
+import { colors, radii, shadows, typography } from '../../theme/tokens';
+
+interface ManagerCreateBillScreenProps {
+  hotelId: string;
+  totalTables: number;
+  totalRooms: number;
+  onCreateBill: (bill: BillRecord) => void;
+  onCancel: () => void;
+}
+
+type OrderSource = 'walk_in' | 'parcel' | 'table' | 'room';
+
+const TAX_OPTIONS = [0, 5, 12, 18];
+
+export function ManagerCreateBillScreen({
+  hotelId,
+  totalTables,
+  totalRooms,
+  onCreateBill,
+  onCancel,
+}: ManagerCreateBillScreenProps) {
+  const [step, setStep] = useState<'source' | 'items'>('source');
+  const [source, setSource] = useState<OrderSource>('walk_in');
+  const [selectedLabel, setSelectedLabel] = useState<string>('Walk-in');
+  const [targetSearch, setTargetSearch] = useState('');
+
+  const [menuItems, setMenuItems] = useState<ApiMenuItem[]>([]);
+  const [menuLoading, setMenuLoading] = useState(false);
+  const [menuSearch, setMenuSearch] = useState('');
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [taxPercent, setTaxPercent] = useState<number>(5);
+  const [status, setStatus] = useState<BillStatus>('Pending');
+
+  const stepAnim = useRef(new Animated.Value(1)).current;
+
+  const animateStep = (next: 'source' | 'items') => {
+    stepAnim.setValue(0);
+    setStep(next);
+    Animated.timing(stepAnim, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const loadMenu = useCallback(async () => {
+    if (!hotelId) return;
+    setMenuLoading(true);
+    try {
+      const res = await apiRegistry.menu.list({ hotelId, limit: 100 });
+      setMenuItems(res.data?.items ?? []);
+    } catch (err) {
+      Alert.alert('Menu load failed', getApiErrorMessage(err, 'Could not load menu items.'));
+    } finally {
+      setMenuLoading(false);
+    }
+  }, [hotelId]);
+
+  useEffect(() => {
+    void loadMenu();
+  }, [loadMenu]);
+
+  const tableOptions = useMemo(
+    () =>
+      Array.from({ length: Math.max(0, totalTables) }, (_, i) => {
+        const num = String(i + 1).padStart(2, '0');
+        return { id: `T-${num}`, label: `Table ${num}` };
+      }),
+    [totalTables]
+  );
+
+  const roomOptions = useMemo(
+    () =>
+      Array.from({ length: Math.max(0, totalRooms) }, (_, i) => {
+        const num = String(i + 1).padStart(2, '0');
+        return { id: `R-${num}`, label: `Room ${num}` };
+      }),
+    [totalRooms]
+  );
+
+  const filteredTargets = useMemo(() => {
+    const list = source === 'table' ? tableOptions : source === 'room' ? roomOptions : [];
+    const q = targetSearch.trim().toLowerCase();
+    if (!q) return list;
+    return list.filter(
+      (item) => item.id.toLowerCase().includes(q) || item.label.toLowerCase().includes(q)
+    );
+  }, [source, tableOptions, roomOptions, targetSearch]);
+
+  const filteredMenu = useMemo(() => {
+    const q = menuSearch.trim().toLowerCase();
+    if (!q) return menuItems;
+    return menuItems.filter(
+      (m) =>
+        m.dishName.toLowerCase().includes(q) ||
+        (m.categoryName || '').toLowerCase().includes(q)
+    );
+  }, [menuItems, menuSearch]);
+
+  const changeQty = (itemId: string, delta: number) => {
+    setQuantities((prev) => {
+      const nextQty = Math.max(0, (prev[itemId] || 0) + delta);
+      const next = { ...prev };
+      if (nextQty === 0) delete next[itemId];
+      else next[itemId] = nextQty;
+      return next;
+    });
+  };
+
+  const selectedItems = menuItems
+    .filter((m) => (quantities[m.id] || 0) > 0)
+    .map((m) => ({
+      id: m.id,
+      name: m.dishName,
+      qty: quantities[m.id],
+      price: m.price,
+    }));
+
+  const totalCount = selectedItems.reduce((sum, i) => sum + i.qty, 0);
+  const subtotal = selectedItems.reduce((sum, i) => sum + i.qty * i.price, 0);
+  const taxAmount = Math.round(subtotal * (taxPercent / 100));
+  const grandTotal = subtotal + taxAmount;
+
+  const handleSave = () => {
+    if (selectedItems.length === 0) {
+      Alert.alert('No items selected', 'Select at least one menu item and quantity.');
+      return;
+    }
+
+    const now = new Date();
+    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
+
+    onCreateBill({
+      id: `#CB-${Math.floor(4100 + Math.random() * 890)}`,
+      target: selectedLabel,
+      targetType: source === 'room' ? 'Room' : 'Table',
+      items: selectedItems,
+      subtotal,
+      taxPercent,
+      total: grandTotal,
+      status,
+      time: timeStr,
+      isCustom: true,
+    });
+  };
+
+  const stepTranslate = stepAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [12, 0],
+  });
+
+  return (
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <Pressable
+        onPress={step === 'items' ? () => animateStep('source') : onCancel}
+        style={styles.backRow}
+        hitSlop={8}
+      >
+        <MaterialIcons name="arrow-back" size={18} color={colors.primary} />
+        <Text style={styles.backText}>
+          {step === 'items' ? 'Change order type' : 'Back to bills'}
+        </Text>
+      </Pressable>
+
+      {/* Progress Pills */}
+      <View style={styles.stepsRow}>
+        <View style={[styles.stepPill, step === 'source' && styles.stepPillActive]}>
+          <Text style={[styles.stepText, step === 'source' && styles.stepTextActive]}>
+            1. Order Type
+          </Text>
+        </View>
+        <View style={[styles.stepPill, step === 'items' && styles.stepPillActive]}>
+          <Text style={[styles.stepText, step === 'items' && styles.stepTextActive]}>
+            2. Menu & Total
+          </Text>
+        </View>
+      </View>
+
+      <Animated.View style={{ opacity: stepAnim, transform: [{ translateY: stepTranslate }], gap: 14 }}>
+        {step === 'source' ? (
+          <>
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Select order type</Text>
+              <View style={styles.sourceGrid}>
+                {(
+                  [
+                    { key: 'walk_in', label: 'Walk-in', sub: 'Counter order', icon: 'directions-walk' as const },
+                    { key: 'parcel', label: 'Parcel', sub: 'Takeaway', icon: 'takeout-dining' as const },
+                    { key: 'table', label: 'Table', sub: `${totalTables} tables`, icon: 'table-restaurant' as const },
+                    { key: 'room', label: 'Room', sub: `${totalRooms} rooms`, icon: 'hotel' as const },
+                  ] as const
+                ).map((opt) => {
+                  const active = source === opt.key;
+                  return (
+                    <Pressable
+                      key={opt.key}
+                      onPress={() => {
+                        setSource(opt.key);
+                        setTargetSearch('');
+                        if (opt.key === 'walk_in') {
+                          setSelectedLabel('Walk-in');
+                          animateStep('items');
+                        } else if (opt.key === 'parcel') {
+                          setSelectedLabel('Parcel');
+                          animateStep('items');
+                        }
+                      }}
+                      style={[styles.sourceCard, active && styles.sourceCardActive]}
+                    >
+                      <View
+                        style={[
+                          styles.sourceIcon,
+                          active && { backgroundColor: 'rgba(255,255,255,0.2)' },
+                        ]}
+                      >
+                        <MaterialIcons
+                          name={opt.icon}
+                          size={22}
+                          color={active ? colors.onPrimary : colors.primary}
+                        />
+                      </View>
+                      <Text style={[styles.sourceTitle, active && { color: colors.onPrimary }]}>
+                        {opt.label}
+                      </Text>
+                      <Text
+                        style={[
+                          styles.sourceSub,
+                          active && { color: colors.onPrimaryContainer },
+                        ]}
+                      >
+                        {opt.sub}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+
+            {source === 'table' || source === 'room' ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>
+                  Select {source === 'table' ? `table (${totalTables})` : `room (${totalRooms})`}
+                </Text>
+
+                <View style={styles.searchBox}>
+                  <MaterialIcons name="search" size={18} color={colors.onSurfaceVariant} />
+                  <TextInput
+                    style={styles.searchInput}
+                    value={targetSearch}
+                    onChangeText={setTargetSearch}
+                    placeholder={`Search ${source} number...`}
+                    placeholderTextColor="rgba(64, 73, 69, 0.6)"
+                    keyboardType="default"
+                  />
+                </View>
+
+                {filteredTargets.length === 0 ? (
+                  <Text style={styles.emptyText}>
+                    No {source}s found. Check hotel capacity settings.
+                  </Text>
+                ) : (
+                  <ScrollView
+                    style={styles.targetScroll}
+                    contentContainerStyle={styles.targetGrid}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator={false}
+                  >
+                    {filteredTargets.map((item) => (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => {
+                          setSelectedLabel(item.label);
+                          animateStep('items');
+                        }}
+                        style={({ pressed }) => [
+                          styles.targetTile,
+                          selectedLabel === item.label && styles.targetTileActive,
+                          pressed && styles.targetTilePressed,
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.targetTileText,
+                            selectedLabel === item.label && { color: colors.onPrimary },
+                          ]}
+                        >
+                          {item.id}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                )}
+              </View>
+            ) : null}
+          </>
+        ) : (
+          <>
+            <View style={styles.selectedBanner}>
+              <MaterialIcons
+                name={
+                  source === 'walk_in'
+                    ? 'directions-walk'
+                    : source === 'parcel'
+                    ? 'takeout-dining'
+                    : source === 'room'
+                    ? 'hotel'
+                    : 'table-restaurant'
+                }
+                size={18}
+                color={colors.primary}
+              />
+              <Text style={styles.selectedBannerText}>Order for: {selectedLabel}</Text>
+              <Pressable onPress={() => animateStep('source')} hitSlop={8}>
+                <Text style={styles.changeLink}>Change</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Select menu items</Text>
+              <View style={styles.searchBox}>
+                <MaterialIcons name="search" size={18} color={colors.onSurfaceVariant} />
+                <TextInput
+                  style={styles.searchInput}
+                  value={menuSearch}
+                  onChangeText={setMenuSearch}
+                  placeholder="Search menu..."
+                  placeholderTextColor="rgba(64, 73, 69, 0.6)"
+                />
+              </View>
+
+              {menuLoading ? (
+                <View style={{ gap: 10 }}>
+                  {[1, 2, 3].map((k) => (
+                    <SkeletonBox key={k} height={44} borderRadius={radii.default} />
+                  ))}
+                </View>
+              ) : filteredMenu.length === 0 ? (
+                <Text style={styles.emptyText}>No menu items found for this hotel.</Text>
+              ) : (
+                filteredMenu.map((item, idx) => {
+                  const qty = quantities[item.id] || 0;
+                  return (
+                    <View key={item.id} style={[styles.menuRow, idx > 0 && styles.menuBorder]}>
+                      <View style={styles.menuMeta}>
+                        <Text style={styles.menuName}>{item.dishName}</Text>
+                        <Text style={styles.menuSub}>
+                          {item.categoryName || 'Menu'} · ₹{item.price}
+                        </Text>
+                      </View>
+                      <View style={styles.stepper}>
+                        <Pressable
+                          onPress={() => changeQty(item.id, -1)}
+                          style={[styles.stepBtn, qty === 0 && styles.stepBtnDisabled]}
+                          disabled={qty === 0}
+                        >
+                          <MaterialIcons
+                            name="remove"
+                            size={16}
+                            color={qty === 0 ? colors.outline : colors.primary}
+                          />
+                        </Pressable>
+                        <Text style={styles.qtyText}>{qty}</Text>
+                        <Pressable onPress={() => changeQty(item.id, 1)} style={styles.stepBtn}>
+                          <MaterialIcons name="add" size={16} color={colors.primary} />
+                        </Pressable>
+                      </View>
+                    </View>
+                  );
+                })
+              )}
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>GST & payment status</Text>
+              <View style={styles.rowWrap}>
+                {TAX_OPTIONS.map((t) => (
+                  <Pressable
+                    key={t}
+                    onPress={() => setTaxPercent(t)}
+                    style={[styles.chip, taxPercent === t && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, taxPercent === t && styles.chipTextActive]}>
+                      {t}% GST
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.rowWrap}>
+                {(['Pending', 'Partial', 'Paid'] as const).map((s) => (
+                  <Pressable
+                    key={s}
+                    onPress={() => setStatus(s)}
+                    style={[styles.chip, status === s && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, status === s && styles.chipTextActive]}>
+                      {s}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.summaryCard}>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>Selected ({totalCount} items)</Text>
+                <Text style={styles.sumMono}>₹{subtotal.toLocaleString()}</Text>
+              </View>
+              <View style={styles.sumRow}>
+                <Text style={styles.sumLabel}>GST ({taxPercent}%)</Text>
+                <Text style={styles.sumMono}>₹{taxAmount.toLocaleString()}</Text>
+              </View>
+              <View style={[styles.sumRow, styles.totalRow]}>
+                <Text style={styles.totalLabel}>Grand Total</Text>
+                <Text style={styles.totalValue}>₹{grandTotal.toLocaleString()}</Text>
+              </View>
+            </View>
+
+            <Pressable
+              onPress={handleSave}
+              style={({ pressed }) => [styles.submitBtn, pressed && styles.submitBtnPressed]}
+            >
+              <Text style={styles.submitBtnText}>
+                Create bill · ₹{grandTotal.toLocaleString()}
+              </Text>
+            </Pressable>
+          </>
+        )}
+      </Animated.View>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  scroll: { flex: 1, backgroundColor: colors.surface },
+  container: { padding: 16, gap: 14, paddingBottom: 112 },
+  backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
+  backText: { ...typography.labelMd, color: colors.primary },
+  stepsRow: { flexDirection: 'row', gap: 8 },
+  stepPill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceContainerHigh,
+    alignItems: 'center',
+  },
+  stepPillActive: { backgroundColor: colors.primary },
+  stepText: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  stepTextActive: { color: colors.onPrimary },
+  card: {
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+    padding: 14,
+    gap: 12,
+    ...shadows.card,
+  },
+  sectionTitle: { ...typography.titleSm, color: colors.onSurface },
+  sourceGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  sourceCard: {
+    flexBasis: '47%',
+    flexGrow: 1,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLow,
+    padding: 14,
+    gap: 6,
+  },
+  sourceCardActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  sourceIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.default,
+    backgroundColor: colors.surfaceVariant,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sourceTitle: { ...typography.titleSm, color: colors.onSurface },
+  sourceSub: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  searchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 42,
+    borderRadius: radii.default,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    paddingHorizontal: 12,
+  },
+  searchInput: { flex: 1, ...typography.bodySm, color: colors.onSurface },
+  targetScroll: { maxHeight: 260 },
+  targetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  targetTile: {
+    width: '22.8%',
+    minWidth: 64,
+    paddingVertical: 11,
+    borderRadius: radii.default,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+    alignItems: 'center',
+  },
+  targetTileActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  targetTilePressed: { backgroundColor: colors.surfaceVariant },
+  targetTileText: { ...typography.monoSm, color: colors.onSurface },
+  emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: 10 },
+  selectedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderRadius: radii.default,
+    backgroundColor: colors.surfaceVariant,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  selectedBannerText: { ...typography.labelLg, color: colors.primary, flex: 1 },
+  changeLink: { ...typography.labelSm, color: colors.primary, textDecorationLine: 'underline' },
+  menuRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8, gap: 10 },
+  menuBorder: { borderTopWidth: 1, borderTopColor: colors.surfaceContainer },
+  menuMeta: { flex: 1, gap: 2 },
+  menuName: { ...typography.bodyMd, color: colors.onSurface },
+  menuSub: { ...typography.monoSm, color: colors.onSurfaceVariant },
+  stepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radii.full,
+    padding: 3,
+  },
+  stepBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: radii.full,
+    backgroundColor: colors.surfaceContainerLowest,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepBtnDisabled: { opacity: 0.45 },
+  qtyText: { ...typography.monoMd, color: colors.onSurface, minWidth: 18, textAlign: 'center' },
+  rowWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: {
+    flex: 1,
+    minWidth: 72,
+    paddingVertical: 8,
+    borderRadius: radii.default,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    alignItems: 'center',
+  },
+  chipActive: { borderColor: colors.primary, backgroundColor: colors.primary },
+  chipText: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  chipTextActive: { color: colors.onPrimary },
+  summaryCard: {
+    borderRadius: radii.md,
+    backgroundColor: colors.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    padding: 14,
+    gap: 6,
+  },
+  sumRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  sumLabel: { ...typography.bodySm, color: colors.onSurfaceVariant },
+  sumMono: { ...typography.monoSm, color: colors.onSurface },
+  totalRow: { borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: 8, marginTop: 2 },
+  totalLabel: { ...typography.titleSm, color: colors.onSurface },
+  totalValue: { ...typography.titleLg, color: colors.primary, fontVariant: ['tabular-nums'] },
+  submitBtn: {
+    minHeight: 48,
+    borderRadius: radii.default,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...shadows.card,
+  },
+  submitBtnPressed: { backgroundColor: colors.primaryContainer },
+  submitBtnText: { ...typography.labelLg, color: colors.onPrimary },
+});

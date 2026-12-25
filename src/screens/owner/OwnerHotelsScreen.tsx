@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -15,6 +17,10 @@ import { colors, radii, shadows, typography } from '../../theme/tokens';
 
 interface OwnerHotelsScreenProps {
   hotels: OwnerHotel[];
+  loading?: boolean;
+  refreshing?: boolean;
+  deletingId?: string | null;
+  onRefresh?: () => void;
   onCreateHotelPress: () => void;
   onViewDashboard: (hotel: OwnerHotel) => void;
   onDeleteHotel: (hotelId: string) => void;
@@ -22,6 +28,10 @@ interface OwnerHotelsScreenProps {
 
 export function OwnerHotelsScreen({
   hotels,
+  loading = false,
+  refreshing = false,
+  deletingId = null,
+  onRefresh,
   onCreateHotelPress,
   onViewDashboard,
   onDeleteHotel,
@@ -38,7 +48,7 @@ export function OwnerHotelsScreen({
   const confirmDelete = (hotel: OwnerHotel) => {
     Alert.alert(
       'Delete hotel?',
-      `Remove "${hotel.name}" and its branch configuration?`,
+      `Permanently remove "${hotel.name}" and its branch configuration?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -55,8 +65,17 @@ export function OwnerHotelsScreen({
       style={styles.screen}
       contentContainerStyle={styles.container}
       showsVerticalScrollIndicator={false}
+      refreshControl={
+        onRefresh ? (
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            colors={[colors.primary]}
+            tintColor={colors.primary}
+          />
+        ) : undefined
+      }
     >
-      {/* Search + Create Row */}
       <View style={styles.toolbar}>
         <View style={styles.searchBox}>
           <MaterialIcons name="search" size={18} color={colors.onSurfaceVariant} />
@@ -70,10 +89,7 @@ export function OwnerHotelsScreen({
         </View>
         <Pressable
           onPress={onCreateHotelPress}
-          style={({ pressed }) => [
-            styles.addBtn,
-            pressed && styles.addBtnPressed,
-          ]}
+          style={({ pressed }) => [styles.addBtn, pressed && styles.addBtnPressed]}
         >
           <MaterialIcons name="add" size={20} color={colors.onPrimary} />
           <Text style={styles.addBtnText}>New</Text>
@@ -81,7 +97,9 @@ export function OwnerHotelsScreen({
       </View>
 
       <Text style={styles.countText}>
-        {filtered.length} {filtered.length === 1 ? 'property' : 'properties'}
+        {loading && hotels.length === 0
+          ? 'Loading properties...'
+          : `${filtered.length} ${filtered.length === 1 ? 'property' : 'properties'}`}
       </Text>
 
       <View style={styles.list}>
@@ -111,9 +129,11 @@ export function OwnerHotelsScreen({
               <Text style={styles.managerText}>
                 Manager: <Text style={styles.managerBold}>{hotel.managerName}</Text>
               </Text>
-              <Text style={styles.managerEmail} numberOfLines={1}>
-                {hotel.managerEmail}
-              </Text>
+              {hotel.managerEmail ? (
+                <Text style={styles.managerEmail} numberOfLines={1}>
+                  {hotel.managerEmail}
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.cardFooter}>
@@ -130,19 +150,21 @@ export function OwnerHotelsScreen({
               </View>
 
               <View style={styles.actionsRow}>
-                <Pressable
-                  onPress={() => onViewDashboard(hotel)}
-                  style={styles.viewBtn}
-                >
+                <Pressable onPress={() => onViewDashboard(hotel)} style={styles.viewBtn}>
                   <Text style={styles.viewBtnText}>View dashboard</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => confirmDelete(hotel)}
+                  disabled={deletingId === hotel.id}
                   style={styles.deleteBtn}
                   hitSlop={8}
                   accessibilityLabel={`Delete ${hotel.name}`}
                 >
-                  <MaterialIcons name="delete-outline" size={18} color={colors.error} />
+                  {deletingId === hotel.id ? (
+                    <ActivityIndicator size="small" color={colors.error} />
+                  ) : (
+                    <MaterialIcons name="delete-outline" size={18} color={colors.error} />
+                  )}
                 </Pressable>
               </View>
             </View>
@@ -155,7 +177,7 @@ export function OwnerHotelsScreen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 14, paddingBottom: 32 },
+  container: { padding: 16, gap: 14, paddingBottom: 108 },
   toolbar: { flexDirection: 'row', gap: 10 },
   searchBox: {
     flex: 1,
@@ -169,12 +191,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceContainerLowest,
     paddingHorizontal: 12,
   },
-  searchInput: {
-    flex: 1,
-    ...typography.bodyMd,
-    color: colors.onSurface,
-    paddingVertical: 8,
-  },
+  searchInput: { flex: 1, ...typography.bodyMd, color: colors.onSurface, paddingVertical: 8 },
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',

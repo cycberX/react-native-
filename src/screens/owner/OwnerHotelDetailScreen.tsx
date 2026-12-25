@@ -77,7 +77,7 @@ export function OwnerHotelDetailScreen({ hotel, onBack }: OwnerHotelDetailScreen
 
 const styles = StyleSheet.create({
   scroll: { flex: 1, backgroundColor: colors.surface },
-  container: { padding: 16, gap: 16, paddingBottom: 32 },
+  container: { padding: 16, gap: 16, paddingBottom: 108 },
   backRow: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
   backText: { ...typography.labelMd, color: colors.primary },
   heroCard: {
