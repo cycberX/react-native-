@@ -286,11 +286,16 @@ export function deriveTableStatusFromSession(
   session: GuestSessionRecord
 ): TableOrderStatus {
   if (session.sessionStatus === "closed") return "available";
-  if (session.paymentStatus === "unpaid" && session.orderStatus === "served") {
+  const callReason = (session.waiterCall?.reason || "").toLowerCase();
+  if (
+    session.waiterCall?.status === "pending" &&
+    (callReason.includes("bill") || callReason.includes("check") || callReason.includes("pay"))
+  ) {
     return "bill_requested";
   }
   switch (session.orderStatus) {
     case "ordered":
+    case "items_added":
       return "ordered";
     case "preparing":
     case "ready":

@@ -97,7 +97,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       'receptionist_profile',
     ],
     navItems: [
-      { key: 'receptionist_dashboard', label: 'Front Desk', bottomLabel: 'Desk', icon: 'concierge-bell' as IconName, section: 'Workspace' },
+      { key: 'receptionist_dashboard', label: 'Front Desk', bottomLabel: 'Desk', icon: 'room-service', section: 'Workspace' },
       { key: 'receptionist_sessions', label: 'Guest Sessions', bottomLabel: 'Guests', icon: 'people-outline', section: 'Operations' },
       { key: 'receptionist_billing', label: 'Billing View', bottomLabel: 'Billing', icon: 'receipt-long', section: 'Finance' },
       { key: 'receptionist_profile', label: 'Profile', bottomLabel: 'Profile', icon: 'person-outline', section: 'Account' },
@@ -137,6 +137,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       'waiter_tables',
       'waiter_orders',
       'waiter_calls',
+      'waiter_profile',
     ],
     navItems: [
       { key: 'waiter_dashboard', label: 'Overview', bottomLabel: 'Home', icon: 'dashboard', section: 'Workspace' },
@@ -158,7 +159,7 @@ export const ROLE_CONFIGS: Record<UserRole, RoleConfig> = {
       'chef_dashboard',
       'chef_orders',
       'chef_menu',
-      'chef_categories',
+      'chef_profile',
     ],
     navItems: [
       { key: 'chef_dashboard', label: 'Kitchen Overview', bottomLabel: 'Kitchen', icon: 'soup-kitchen', section: 'Workspace' },

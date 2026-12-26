@@ -26,7 +26,9 @@ export type WsInboundEventType =
   | "guest_order:add_items"
   | "guest_order:update_status"
   | "guest_payment:update_status"
-  | "guest_session:close";
+  | "guest_session:close"
+  | "guest_session:call_waiter"
+  | "guest_session:acknowledge_waiter_call";
 
 export type WsOutboundEventType =
   | "connected"
@@ -37,12 +39,16 @@ export type WsOutboundEventType =
   | "guest_session:updated"
   | "guest_session:closed"
   | "guest_session:deleted"
+  | "guest_session:expired"
   | "guest_session:connected"
   | "guest_session:disconnected"
   | "guest_order:created"
   | "guest_order:items_added"
   | "guest_order:status_changed"
   | "guest_payment:status_changed"
+  | "guest_payment:paid"
+  | "guest_waiter:called"
+  | "guest_waiter:acknowledged"
   | "error";
 
 export interface WsEnvelope<T = unknown> {

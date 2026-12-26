@@ -206,8 +206,14 @@ export function SignupScreen({ onSignup, onNavigateToLogin }: SignupScreenProps)
               passwordError && styles.inputWrapperError,
             ]}
           >
+            <MaterialIcons
+              name="lock-outline"
+              size={18}
+              color={focusedField === 'password' ? colors.primary : colors.onSurfaceVariant}
+              style={styles.leadingIcon}
+            />
             <TextInput
-              style={[styles.input, styles.passwordInput]}
+              style={styles.input}
               value={password}
               onChangeText={(text) => {
                 setPassword(text);

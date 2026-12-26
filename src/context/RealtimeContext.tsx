@@ -176,6 +176,7 @@ interface RealtimeContextValue {
   ) => Promise<GuestSessionRecord>;
   closeGuestSession: (sessionId: string) => Promise<GuestSessionRecord>;
   deleteGuestSession: (sessionId: string) => Promise<void>;
+  acknowledgeWaiterCall: (sessionId: string) => Promise<GuestSessionRecord>;
   clearGuestSessionAndCache: () => void;
 }
 
@@ -433,6 +434,19 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         if (guestAuth && session.sessionId === guestAuth.sessionId) {
           setActiveGuestSession(session);
         }
+      } else if (
+        staff.isStaff &&
+        (event.startsWith("guest_order:") ||
+          event.startsWith("guest_payment:") ||
+          event.startsWith("guest_waiter:") ||
+          event === "guest_session:created" ||
+          event === "guest_session:updated" ||
+          event === "guest_session:closed" ||
+          event === "guest_session:expired")
+      ) {
+        // Fallback: if WS payload omitted the full session object, refetch from API
+        // so live orders & table statuses always stay in sync with the server.
+        void refreshGuestSessions().catch(() => {});
       }
 
       if (event === "guest_session:deleted" && sessionId) {
@@ -579,18 +593,23 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           break;
       }
     },
-    [isSelfEcho, notifyDevice, removeStaffSession, setActiveGuestSession, upsertStaffSession]
+    [isSelfEcho, notifyDevice, refreshGuestSessions, removeStaffSession, setActiveGuestSession, upsertStaffSession]
   );
 
   // Subscribe to WS status and events
   useEffect(() => {
-    const offStatus = wsClient.onStatusChange(setWsStatus);
+    const offStatus = wsClient.onStatusChange((next) => {
+      setWsStatus(next);
+      if (next === "connected" && staffRef.current.isStaff) {
+        void refreshGuestSessions().catch(() => {});
+      }
+    });
     const offAny = wsClient.onAny(handleWsEvent);
     return () => {
       offStatus();
       offAny();
     };
-  }, [handleWsEvent]);
+  }, [handleWsEvent, refreshGuestSessions]);
 
   // Connect Staff WS or Guest WS depending on auth state
   useEffect(() => {
@@ -814,6 +833,21 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     [markSelfEcho, removeStaffSession]
   );
 
+  const acknowledgeWaiterCall = useCallback(
+    async (sessionId: string): Promise<GuestSessionRecord> => {
+      markSelfEcho("guest_waiter:acknowledged", sessionId);
+      const res = await apiRegistry.guestSessions.acknowledgeWaiterCall(sessionId);
+      if (res.data) {
+        if (staffRef.current.isStaff) upsertStaffSession(res.data);
+        if (guestAuthRef.current?.sessionId === sessionId) {
+          setActiveGuestSession(res.data);
+        }
+      }
+      return res.data;
+    },
+    [markSelfEcho, upsertStaffSession]
+  );
+
   const liveTableStatusMap = useMemo<Record<string, TableOrderStatus>>(() => {
     const map: Record<string, TableOrderStatus> = {};
     for (const session of guestSessions) {
@@ -861,6 +895,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         updateGuestSession,
         closeGuestSession,
         deleteGuestSession,
+        acknowledgeWaiterCall,
         clearGuestSessionAndCache,
       }}
     >

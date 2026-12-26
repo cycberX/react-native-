@@ -29,6 +29,13 @@ import { LoginScreen } from './src/screens/auth/LoginScreen';
 import { OtpVerificationScreen } from './src/screens/auth/OtpVerificationScreen';
 import { ResetPasswordScreen } from './src/screens/auth/ResetPasswordScreen';
 import { SignupScreen } from './src/screens/auth/SignupScreen';
+import { BillingDashboardScreen } from './src/screens/billing/BillingDashboardScreen';
+import { BillingRecordsScreen } from './src/screens/billing/BillingRecordsScreen';
+import { BillingSessionsScreen } from './src/screens/billing/BillingSessionsScreen';
+import { ChefDashboardScreen } from './src/screens/chef/ChefDashboardScreen';
+import { ChefOrdersScreen } from './src/screens/chef/ChefOrdersScreen';
+import { ReceptionistDashboardScreen } from './src/screens/receptionist/ReceptionistDashboardScreen';
+import { ReceptionistSessionsScreen } from './src/screens/receptionist/ReceptionistSessionsScreen';
 import { ManagerAttendanceScreen } from './src/screens/manager/ManagerAttendanceScreen';
 import { ManagerBillDetailScreen } from './src/screens/manager/ManagerBillDetailScreen';
 import { ManagerBillsScreen } from './src/screens/manager/ManagerBillsScreen';
@@ -47,6 +54,11 @@ import { OwnerHotelsScreen } from './src/screens/owner/OwnerHotelsScreen';
 import { OwnerProfileScreen } from './src/screens/owner/OwnerProfileScreen';
 import { OwnerSettingsScreen } from './src/screens/owner/OwnerSettingsScreen';
 import { RolePlaceholderScreen } from './src/screens/shared/RolePlaceholderScreen';
+import { WaiterCallsScreen } from './src/screens/waiter/WaiterCallsScreen';
+import { WaiterDashboardScreen } from './src/screens/waiter/WaiterDashboardScreen';
+import { WaiterLiveOrdersScreen } from './src/screens/waiter/WaiterLiveOrdersScreen';
+import { WaiterLiveTablesScreen } from './src/screens/waiter/WaiterLiveTablesScreen';
+import { WaiterTakeOrderScreen } from './src/screens/waiter/WaiterTakeOrderScreen';
 import { BillRecord } from './src/types/bills';
 import { mapApiHotelToOwnerHotel, OwnerHotel } from './src/types/owner';
 
@@ -55,14 +67,17 @@ type AuthRoute = 'login' | 'signup' | 'forgotPassword' | 'verifyOtp' | 'resetPas
 const queryClient = new QueryClient();
 
 function normalizeAppRole(raw?: string): UserRole {
-  if (raw && raw in ROLE_CONFIGS) {
-    return raw as UserRole;
+  const normalized = (raw || '').trim().toLowerCase();
+  if (normalized === 'biller') return 'billing';
+  if (normalized && normalized in ROLE_CONFIGS) {
+    return normalized as UserRole;
   }
-  return 'owner';
+  // Never fall back to 'owner' or 'manager' for unknown/missing roles
+  return 'billing';
 }
 
 function AppContent() {
-  const { user, isAuthenticated, isHydrated, login, signup, logout, switchRole } = useAuth();
+  const { user, isAuthenticated, isHydrated, login, signup, logout } = useAuth();
   const { updateGuestPaymentStatus } = useRealtime();
   const [showSplash, setShowSplash] = useState(true);
   const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
@@ -84,6 +99,7 @@ function AppContent() {
   const [previousRoute, setPreviousRoute] = useState<string>('owner_dashboard');
 
   const [selectedBill, setSelectedBill] = useState<BillRecord | null>(null);
+  const [selectedWaiterTable, setSelectedWaiterTable] = useState<string>('T-01');
 
   const [fontsLoaded] = useFonts({
     Alata_400Regular,
@@ -118,6 +134,9 @@ function AppContent() {
   useEffect(() => {
     if (isAuthenticated && user?.role) {
       const nextRole = normalizeAppRole(user.role);
+      if (nextRole !== 'owner') {
+        setIsInHotelDashboard(false);
+      }
       setActiveRoute(ROLE_CONFIGS[nextRole].defaultRoute);
       if (nextRole === 'owner') {
         void fetchOwnerHotels(false);
@@ -512,12 +531,181 @@ function AppContent() {
       }
     }
 
+    if (effectiveRole === 'waiter') {
+      const waiterHotelId = selectedHotel?.id || user?.hotelId || '';
+      const waiterHotelSlug = selectedHotel?.slug || user?.hotelSlug || '';
+      const waiterHotelName = selectedHotel?.name || user?.property || 'Floor Service';
+      const waiterTotalTables = selectedHotel?.totalTables || 0;
+
+      switch (activeRoute) {
+        case 'waiter_tables':
+          return (
+            <WaiterLiveTablesScreen
+              hotelId={waiterHotelId}
+              totalTables={waiterTotalTables}
+              onTakeOrder={(tableCode) => {
+                setSelectedWaiterTable(tableCode);
+                setActiveRoute('waiter_take_order');
+              }}
+            />
+          );
+        case 'waiter_take_order':
+          return (
+            <WaiterTakeOrderScreen
+              hotelId={waiterHotelId}
+              hotelSlug={waiterHotelSlug}
+              tableCode={selectedWaiterTable}
+              onBack={() => setActiveRoute('waiter_tables')}
+              onOrderPlaced={() => setActiveRoute('waiter_orders')}
+            />
+          );
+        case 'waiter_orders':
+          return <WaiterLiveOrdersScreen />;
+        case 'waiter_calls':
+          return <WaiterCallsScreen />;
+        case 'waiter_profile':
+          return <OwnerProfileScreen />;
+        case 'waiter_settings':
+          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+        case 'waiter_dashboard':
+        default:
+          return (
+            <WaiterDashboardScreen
+              hotelName={waiterHotelName}
+              totalTables={waiterTotalTables}
+              onNavigate={setActiveRoute}
+            />
+          );
+      }
+    }
+
+    if (effectiveRole === 'chef') {
+      const chefHotelId = selectedHotel?.id || user?.hotelId || '';
+      const chefHotelSlug = selectedHotel?.slug || user?.hotelSlug || '';
+      const chefHotelName = selectedHotel?.name || user?.property || 'Kitchen Workspace';
+
+      switch (activeRoute) {
+        case 'chef_orders':
+          return (
+            <ChefOrdersScreen
+              hotelId={chefHotelId}
+              hotelSlug={chefHotelSlug}
+            />
+          );
+        case 'chef_menu':
+          return (
+            <ManagerMenuScreen
+              hotelId={chefHotelId}
+              onSwitchToCategories={() => setActiveRoute('chef_categories')}
+            />
+          );
+        case 'chef_categories':
+          return (
+            <ManagerCategoriesScreen
+              hotelId={chefHotelId}
+              onSwitchToMenu={() => setActiveRoute('chef_menu')}
+            />
+          );
+        case 'chef_profile':
+          return <OwnerProfileScreen />;
+        case 'chef_settings':
+          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+        case 'chef_dashboard':
+        default:
+          return (
+            <ChefDashboardScreen
+              hotelId={chefHotelId}
+              hotelSlug={chefHotelSlug}
+              hotelName={chefHotelName}
+              onNavigate={setActiveRoute}
+            />
+          );
+      }
+    }
+
+    if (effectiveRole === 'billing') {
+      const billingHotelId = selectedHotel?.id || user?.hotelId || '';
+      const billingHotelSlug = selectedHotel?.slug || user?.hotelSlug || '';
+      const billingHotelName = selectedHotel?.name || user?.property || 'Billing Desk';
+
+      switch (activeRoute) {
+        case 'billing_sessions':
+          return (
+            <BillingSessionsScreen
+              hotelId={billingHotelId}
+              hotelSlug={billingHotelSlug}
+            />
+          );
+        case 'billing_records':
+          return (
+            <BillingRecordsScreen
+              hotelId={billingHotelId}
+              hotelSlug={billingHotelSlug}
+            />
+          );
+        case 'billing_profile':
+          return <OwnerProfileScreen />;
+        case 'billing_settings':
+          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+        case 'billing_dashboard':
+        default:
+          return (
+            <BillingDashboardScreen
+              hotelId={billingHotelId}
+              hotelSlug={billingHotelSlug}
+              hotelName={billingHotelName}
+              onNavigate={setActiveRoute}
+            />
+          );
+      }
+    }
+
+    if (effectiveRole === 'receptionist') {
+      const recHotelId = selectedHotel?.id || user?.hotelId || '';
+      const recHotelSlug = selectedHotel?.slug || user?.hotelSlug || '';
+      const recHotelName = selectedHotel?.name || user?.property || 'Front Desk';
+
+      switch (activeRoute) {
+        case 'receptionist_sessions':
+          return (
+            <ReceptionistSessionsScreen
+              hotelId={recHotelId}
+              hotelSlug={recHotelSlug}
+            />
+          );
+        case 'receptionist_billing':
+          return (
+            <BillingSessionsScreen
+              hotelId={recHotelId}
+              hotelSlug={recHotelSlug}
+              readOnly
+            />
+          );
+        case 'receptionist_profile':
+          return <OwnerProfileScreen />;
+        case 'receptionist_settings':
+          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+        case 'receptionist_dashboard':
+        default:
+          return (
+            <ReceptionistDashboardScreen
+              hotelId={recHotelId}
+              hotelSlug={recHotelSlug}
+              hotelName={recHotelName}
+              totalTables={selectedHotel?.totalTables || 0}
+              totalRooms={selectedHotel?.totalRooms || 0}
+              onNavigate={setActiveRoute}
+            />
+          );
+      }
+    }
+
     const activeItem = ROLE_CONFIGS[role].navItems.find((i) => i.key === activeRoute);
     return (
       <RolePlaceholderScreen
         role={role}
         routeLabel={activeItem?.label || 'Overview'}
-        onSwitchToOwner={() => switchRole('owner')}
+        onSignOut={handleSignOut}
       />
     );
   };
@@ -533,6 +721,8 @@ function AppContent() {
       ? 'Create Bill'
       : activeRoute === 'manager_bill_detail'
       ? selectedBill?.id || 'Bill Details'
+      : activeRoute === 'waiter_take_order'
+      ? `Order · Table ${selectedWaiterTable}`
       : currentNav?.label || roleConfig.label;
 
   const pageSubtitle =
@@ -550,7 +740,7 @@ function AppContent() {
       userEmail={user?.email || ''}
       onSelectRoute={setActiveRoute}
       onBackToOwnerDashboard={
-        user?.role === 'owner' ? handleBackToOwnerDashboard : undefined
+        role === 'owner' && isInHotelDashboard ? handleBackToOwnerDashboard : undefined
       }
       onSignOut={handleSignOut}
     >

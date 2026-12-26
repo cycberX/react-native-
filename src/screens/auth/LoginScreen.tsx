@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
+import { getApiErrorMessage } from '../../api';
 import { AuthShell, ToastState } from '../../components/AuthShell';
 import { colors, radii, shadows, spacing, typography } from '../../theme/tokens';
 
@@ -74,12 +75,13 @@ export function LoginScreen({
           password,
           rememberMe: keepSignedIn,
         });
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 450));
       }
       showToast(`Signed in as ${trimmedEmail}`);
-    } catch {
-      showToast('Unable to sign in. Check your credentials and try again.', true);
+    } catch (err) {
+      showToast(
+        getApiErrorMessage(err, 'Unable to sign in. Check your credentials and try again.'),
+        true
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -100,7 +102,6 @@ export function LoginScreen({
       </View>
 
       <View style={styles.form}>
-        {/* Work email field */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Work email</Text>
           <View
@@ -143,15 +144,12 @@ export function LoginScreen({
           ) : null}
         </View>
 
-        {/* Password field */}
         <View style={styles.fieldGroup}>
           <View style={styles.labelRow}>
             <Text style={styles.label}>Password</Text>
             <Pressable
               onPress={() => onNavigateToForgotPassword?.(email.trim())}
               hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Forgot password"
             >
               <Text style={styles.forgotLink}>Forgot password?</Text>
             </Pressable>
@@ -163,8 +161,14 @@ export function LoginScreen({
               passwordError && styles.inputWrapperError,
             ]}
           >
+            <MaterialIcons
+              name="lock-outline"
+              size={18}
+              color={passwordFocused ? colors.primary : colors.onSurfaceVariant}
+              style={styles.leadingIcon}
+            />
             <TextInput
-              style={[styles.input, styles.passwordInput]}
+              style={styles.input}
               value={password}
               onChangeText={(text) => {
                 setPassword(text);
@@ -187,9 +191,6 @@ export function LoginScreen({
               onPress={() => setShowPassword((prev) => !prev)}
               style={styles.eyeButton}
               hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
-              accessibilityState={{ selected: showPassword }}
             >
               <MaterialIcons
                 name={showPassword ? 'visibility-off' : 'visibility'}
@@ -205,7 +206,6 @@ export function LoginScreen({
           ) : null}
         </View>
 
-        {/* Keep me signed in checkbox */}
         <Pressable
           onPress={() => setKeepSignedIn((prev) => !prev)}
           style={styles.checkboxRow}
@@ -213,10 +213,7 @@ export function LoginScreen({
           accessibilityState={{ checked: keepSignedIn }}
         >
           <View
-            style={[
-              styles.checkboxBox,
-              keepSignedIn && styles.checkboxBoxChecked,
-            ]}
+            style={[styles.checkboxBox, keepSignedIn && styles.checkboxBoxChecked]}
           >
             {keepSignedIn ? (
               <MaterialIcons name="check" size={13} color={colors.onPrimary} />
@@ -225,7 +222,6 @@ export function LoginScreen({
           <Text style={styles.checkboxLabel}>Keep me signed in</Text>
         </Pressable>
 
-        {/* Primary Submit Button */}
         <Pressable
           onPress={handleSubmit}
           disabled={isSubmitting}
@@ -234,9 +230,6 @@ export function LoginScreen({
             pressed && !isSubmitting && styles.submitButtonPressed,
             isSubmitting && styles.submitButtonDisabled,
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="Sign in"
-          accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
         >
           {isSubmitting ? (
             <>
@@ -246,17 +239,12 @@ export function LoginScreen({
           ) : (
             <>
               <Text style={styles.submitButtonText}>Sign in</Text>
-              <MaterialIcons
-                name="arrow-forward"
-                size={18}
-                color={colors.onPrimary}
-              />
+              <MaterialIcons name="arrow-forward" size={18} color={colors.onPrimary} />
             </>
           )}
         </Pressable>
       </View>
 
-      {/* Card Footer */}
       <View style={styles.cardFooter}>
         <Text style={styles.cardFooterText}>
           New property?{' '}
@@ -270,37 +258,14 @@ export function LoginScreen({
 }
 
 const styles = StyleSheet.create({
-  cardHeader: {
-    marginBottom: 20,
-    gap: 4,
-  },
-  headline: {
-    ...typography.headlineLgMobile,
-    color: colors.onSurface,
-  },
-  subtitle: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-  },
-  form: {
-    gap: 16,
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  labelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  label: {
-    ...typography.labelMd,
-    color: colors.onSurface,
-  },
-  forgotLink: {
-    ...typography.labelSm,
-    color: colors.primary,
-  },
+  cardHeader: { marginBottom: 20, gap: 4 },
+  headline: { ...typography.headlineLgMobile, color: colors.onSurface },
+  subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant },
+  form: { gap: 16 },
+  fieldGroup: { gap: 6 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  label: { ...typography.labelMd, color: colors.onSurface },
+  forgotLink: { ...typography.labelSm, color: colors.primary },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -310,47 +275,13 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
   },
-  inputWrapperFocused: {
-    borderColor: colors.primary,
-    borderWidth: 1.5,
-  },
-  inputWrapperError: {
-    borderColor: colors.error,
-  },
-  leadingIcon: {
-    marginLeft: 12,
-    marginRight: 8,
-  },
-  input: {
-    flex: 1,
-    ...typography.bodyMd,
-    color: colors.onSurface,
-    paddingVertical: 10,
-    paddingRight: 14,
-  },
-  passwordInput: {
-    paddingLeft: 14,
-    paddingRight: 4,
-  },
-  eyeButton: {
-    width: 36,
-    height: 36,
-    marginRight: 4,
-    borderRadius: radii.default,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  errorText: {
-    ...typography.bodySm,
-    color: colors.error,
-  },
-  checkboxRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 2,
-    alignSelf: 'flex-start',
-  },
+  inputWrapperFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  inputWrapperError: { borderColor: colors.error },
+  leadingIcon: { marginLeft: 12, marginRight: 8 },
+  input: { flex: 1, ...typography.bodyMd, color: colors.onSurface, paddingVertical: 10, paddingRight: 14 },
+  eyeButton: { width: 36, height: 36, marginRight: 4, borderRadius: radii.default, alignItems: 'center', justifyContent: 'center' },
+  errorText: { ...typography.bodySm, color: colors.error },
+  checkboxRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 2, alignSelf: 'flex-start' },
   checkboxBox: {
     width: 16,
     height: 16,
@@ -361,14 +292,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  checkboxBoxChecked: {
-    borderColor: colors.primary,
-    backgroundColor: colors.primary,
-  },
-  checkboxLabel: {
-    ...typography.bodySm,
-    color: colors.onSurface,
-  },
+  checkboxBoxChecked: { borderColor: colors.primary, backgroundColor: colors.primary },
+  checkboxLabel: { ...typography.bodySm, color: colors.onSurface },
   submitButton: {
     minHeight: 48,
     borderRadius: radii.default,
@@ -381,29 +306,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     ...shadows.card,
   },
-  submitButtonPressed: {
-    backgroundColor: colors.primaryContainer,
-  },
-  submitButtonDisabled: {
-    opacity: 0.65,
-  },
-  submitButtonText: {
-    ...typography.labelLg,
-    color: colors.onPrimary,
-  },
-  cardFooter: {
-    marginTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: colors.outlineVariant,
-    paddingTop: 16,
-    alignItems: 'center',
-  },
-  cardFooterText: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-  },
-  registerLink: {
-    ...typography.labelLg,
-    color: colors.primary,
-  },
+  submitButtonPressed: { backgroundColor: colors.primaryContainer },
+  submitButtonDisabled: { opacity: 0.65 },
+  submitButtonText: { ...typography.labelLg, color: colors.onPrimary },
+  cardFooter: { marginTop: 20, borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: 16, alignItems: 'center' },
+  cardFooterText: { ...typography.bodySm, color: colors.onSurfaceVariant },
+  registerLink: { ...typography.labelLg, color: colors.primary },
 });

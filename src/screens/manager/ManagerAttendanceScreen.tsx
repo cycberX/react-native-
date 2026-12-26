@@ -20,8 +20,23 @@ import {
 import { SkeletonBox } from '../../components/SkeletonLoader';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
 
-const OPTIONS: ApiAttendanceStatus[] = ['present', 'absent', 'late', 'leave'];
+const OPTIONS: ApiAttendanceStatus[] = ['present', 'half_day', 'absent', 'late', 'leave'];
 const WEEKDAYS = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+
+function formatStatusLabel(st: ApiAttendanceStatus): string {
+  switch (st) {
+    case 'half_day':
+      return 'Half Day';
+    case 'present':
+      return 'Present';
+    case 'absent':
+      return 'Absent';
+    case 'late':
+      return 'Late';
+    case 'leave':
+      return 'Leave';
+  }
+}
 
 interface ManagerAttendanceScreenProps {
   hotelId: string;
@@ -232,7 +247,7 @@ export function ManagerAttendanceScreen({ hotelId }: ManagerAttendanceScreenProp
                         ]}
                       >
                         <Text style={[styles.chipText, active && { color: c.fg }]}>
-                          {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                          {formatStatusLabel(opt)}
                         </Text>
                       </Pressable>
                     );
@@ -273,7 +288,7 @@ export function ManagerAttendanceScreen({ hotelId }: ManagerAttendanceScreenProp
                       <View key={st} style={[styles.statBox, { backgroundColor: c.bg }]}>
                         <Text style={[styles.statVal, { color: c.fg }]}>{total}</Text>
                         <Text style={[styles.statLabel, { color: c.fg }]}>
-                          {st.charAt(0).toUpperCase() + st.slice(1)}
+                          {formatStatusLabel(st)}
                         </Text>
                       </View>
                     );
@@ -322,7 +337,7 @@ export function ManagerAttendanceScreen({ hotelId }: ManagerAttendanceScreenProp
                       <View key={st} style={styles.legendItem}>
                         <View style={[styles.legendDot, { backgroundColor: c.border }]} />
                         <Text style={styles.legendText}>
-                          {st.charAt(0).toUpperCase() + st.slice(1)}
+                          {formatStatusLabel(st)}
                         </Text>
                       </View>
                     );
@@ -397,17 +412,19 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   detailBtnText: { ...typography.labelSm, color: colors.primary },
-  chipRow: { flexDirection: 'row', gap: 6 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: '18%',
     paddingVertical: 7,
+    paddingHorizontal: 8,
     borderRadius: radii.sm,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     alignItems: 'center',
     backgroundColor: colors.surfaceContainerLowest,
   },
-  chipText: { ...typography.labelSm, color: colors.onSurfaceVariant },
+  chipText: { ...typography.labelSm, fontSize: 11, color: colors.onSurfaceVariant },
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(31, 27, 23, 0.45)', justifyContent: 'center', padding: 14 },
   modalCard: {
     maxHeight: '88%',
@@ -430,8 +447,8 @@ const styles = StyleSheet.create({
   modalTitle: { ...typography.titleLg, color: colors.onSurface },
   modalSub: { ...typography.labelSm, color: colors.onSurfaceVariant },
   modalBody: { padding: 16, gap: 14 },
-  statsRow: { flexDirection: 'row', gap: 8 },
-  statBox: { flex: 1, borderRadius: radii.default, paddingVertical: 10, alignItems: 'center', gap: 2 },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  statBox: { flexGrow: 1, minWidth: '18%', borderRadius: radii.default, paddingVertical: 10, paddingHorizontal: 6, alignItems: 'center', gap: 2 },
   statVal: { ...typography.titleMd, fontVariant: ['tabular-nums'] },
   statLabel: { ...typography.labelSm, fontSize: 10 },
   weekRow: { flexDirection: 'row' },

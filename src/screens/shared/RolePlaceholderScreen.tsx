@@ -8,15 +8,15 @@ import { colors, radii, shadows, typography } from '../../theme/tokens';
 interface RolePlaceholderScreenProps {
   role: UserRole;
   routeLabel: string;
-  onSwitchToOwner: () => void;
+  onSignOut?: () => void;
 }
 
 export function RolePlaceholderScreen({
   role,
   routeLabel,
-  onSwitchToOwner,
+  onSignOut,
 }: RolePlaceholderScreenProps) {
-  const config = ROLE_CONFIGS[role];
+  const config = ROLE_CONFIGS[role] ?? ROLE_CONFIGS.billing;
 
   return (
     <View style={styles.container}>
@@ -24,13 +24,18 @@ export function RolePlaceholderScreen({
         <View style={[styles.iconBox, { backgroundColor: config.accentBg }]}>
           <MaterialIcons name="construction" size={26} color={config.accentColor} />
         </View>
-        <Text style={styles.title}>{config.label} · {routeLabel}</Text>
-        <Text style={styles.subtitle}>
-          This role&apos;s sidebar is configured strictly from the Socialdine OpenAPI RBAC spec. Dedicated screens for {config.label} are coming next.
+        <Text style={styles.title}>
+          {config.label} · {routeLabel}
         </Text>
-        <Pressable onPress={onSwitchToOwner} style={styles.btn}>
-          <Text style={styles.btnText}>Back to Owner workspace</Text>
-        </Pressable>
+        <Text style={styles.subtitle}>
+          You are signed in as {config.label}. Access to Owner and Manager workspaces is restricted by role permissions.
+        </Text>
+        {onSignOut ? (
+          <Pressable onPress={onSignOut} style={styles.btn}>
+            <MaterialIcons name="logout" size={16} color={colors.onPrimary} />
+            <Text style={styles.btnText}>Sign Out</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -74,6 +79,8 @@ const styles = StyleSheet.create({
     marginTop: 6,
     minHeight: 44,
     paddingHorizontal: 18,
+    flexDirection: 'row',
+    gap: 6,
     borderRadius: radii.default,
     backgroundColor: colors.primary,
     alignItems: 'center',

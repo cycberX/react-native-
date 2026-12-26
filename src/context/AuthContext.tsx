@@ -83,6 +83,27 @@ async function writeStoredRaw(value: string | null): Promise<void> {
   }
 }
 
+const VALID_ROLES = new Set<UserRole>([
+  "superadmin",
+  "owner",
+  "manager",
+  "receptionist",
+  "billing",
+  "waiter",
+  "chef",
+  "guest",
+]);
+
+function normalizeAuthRole(raw?: unknown): UserRole {
+  if (typeof raw !== "string") return "guest";
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "biller") return "billing";
+  if (VALID_ROLES.has(normalized as UserRole)) {
+    return normalized as UserRole;
+  }
+  return "guest";
+}
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -108,7 +129,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             parsed?.email &&
             (!parsed.expiresAt || Date.now() < parsed.expiresAt);
           if (isValid) {
-            setUser(parsed);
+            setUser({
+              ...parsed,
+              role: normalizeAuthRole(parsed.role),
+            });
           } else {
             setAuthToken(null);
             await writeStoredRaw(null);
@@ -154,7 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         id: String(rawUser.id ?? `usr-${Date.now()}`),
         name: String(rawUser.name ?? email.split("@")[0]),
         email: String(rawUser.email ?? email),
-        role: (data.role ?? rawUser.role ?? "owner") as UserRole,
+        role: normalizeAuthRole(data.role ?? rawUser.role),
         jti: data.jti,
         hotelId:
           primaryHotel?.id ??
@@ -205,19 +229,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const updateProfile = useCallback((patch: Partial<AuthUser>) => {
     setUser((prev) => {
       if (!prev) return prev;
-      const next = { ...prev, ...patch };
+      // Never allow profile edits to mutate RBAC role
+      const { role: _ignoredRole, ...safePatch } = patch;
+      const next = { ...prev, ...safePatch };
       void writeStoredRaw(JSON.stringify(next));
       return next;
     });
   }, []);
 
-  const switchRole = useCallback((role: UserRole) => {
-    setUser((prev) => {
-      if (!prev) return prev;
-      const next = { ...prev, role };
-      void writeStoredRaw(JSON.stringify(next));
-      return next;
-    });
+  const switchRole = useCallback((_role: UserRole) => {
+    // RBAC lock: role changes must come strictly from backend authentication.
   }, []);
 
   return (

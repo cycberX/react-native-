@@ -63,13 +63,14 @@ export function ResetPasswordScreen({
     try {
       if (onResetPassword) {
         await onResetPassword(password);
-      } else {
-        await new Promise((resolve) => setTimeout(resolve, 400));
       }
       setIsUpdated(true);
       showToast('Password updated');
-    } catch {
-      showToast('Could not update password. Please try again.', true);
+    } catch (err) {
+      showToast(
+        getApiErrorMessage(err, 'Could not update password. Please try again.'),
+        true
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -103,12 +104,7 @@ export function ResetPasswordScreen({
           />
           <View style={styles.alertContent}>
             <Text style={styles.alertSuccessText}>Password updated!</Text>
-            <Pressable
-              onPress={onGoToLogin}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Go to sign in"
-            >
+            <Pressable onPress={onGoToLogin} hitSlop={6}>
               <Text style={styles.alertLink}>Go to sign in →</Text>
             </Pressable>
           </View>
@@ -116,7 +112,6 @@ export function ResetPasswordScreen({
       ) : null}
 
       <View style={styles.form}>
-        {/* New password */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>New password</Text>
           <View
@@ -126,6 +121,12 @@ export function ResetPasswordScreen({
               passwordError && styles.inputWrapperError,
             ]}
           >
+            <MaterialIcons
+              name="lock-outline"
+              size={18}
+              color={focusedField === 'password' ? colors.primary : colors.onSurfaceVariant}
+              style={styles.leadingIcon}
+            />
             <TextInput
               style={styles.input}
               value={password}
@@ -144,14 +145,11 @@ export function ResetPasswordScreen({
               returnKeyType="next"
               onFocus={() => setFocusedField('password')}
               onBlur={() => setFocusedField(null)}
-              accessibilityLabel="New password"
             />
             <Pressable
               onPress={() => setShowPassword((prev) => !prev)}
               style={styles.eyeButton}
               hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
             >
               <MaterialIcons
                 name={showPassword ? 'visibility-off' : 'visibility'}
@@ -161,13 +159,10 @@ export function ResetPasswordScreen({
             </Pressable>
           </View>
           {passwordError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">
-              At least 8 characters required.
-            </Text>
+            <Text style={styles.errorText}>At least 8 characters required.</Text>
           ) : null}
         </View>
 
-        {/* Confirm password */}
         <View style={styles.fieldGroup}>
           <Text style={styles.label}>Confirm password</Text>
           <View
@@ -177,6 +172,12 @@ export function ResetPasswordScreen({
               confirmError && styles.inputWrapperError,
             ]}
           >
+            <MaterialIcons
+              name="lock-outline"
+              size={18}
+              color={focusedField === 'confirm' ? colors.primary : colors.onSurfaceVariant}
+              style={styles.leadingIcon}
+            />
             <TextInput
               style={styles.input}
               value={confirmPassword}
@@ -195,14 +196,11 @@ export function ResetPasswordScreen({
               onSubmitEditing={handleSubmit}
               onFocus={() => setFocusedField('confirm')}
               onBlur={() => setFocusedField(null)}
-              accessibilityLabel="Confirm password"
             />
             <Pressable
               onPress={() => setShowConfirmPassword((prev) => !prev)}
               style={styles.eyeButton}
               hitSlop={4}
-              accessibilityRole="button"
-              accessibilityLabel={showConfirmPassword ? 'Hide password' : 'Show password'}
             >
               <MaterialIcons
                 name={showConfirmPassword ? 'visibility-off' : 'visibility'}
@@ -212,13 +210,10 @@ export function ResetPasswordScreen({
             </Pressable>
           </View>
           {confirmError ? (
-            <Text style={styles.errorText} accessibilityRole="alert">
-              Passwords do not match.
-            </Text>
+            <Text style={styles.errorText}>Passwords do not match.</Text>
           ) : null}
         </View>
 
-        {/* Submit */}
         <Pressable
           onPress={handleSubmit}
           disabled={isSubmitting}
@@ -227,9 +222,6 @@ export function ResetPasswordScreen({
             pressed && !isSubmitting && styles.submitButtonPressed,
             isSubmitting && styles.submitButtonDisabled,
           ]}
-          accessibilityRole="button"
-          accessibilityLabel="Update password"
-          accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
         >
           {isSubmitting ? (
             <>
@@ -244,13 +236,7 @@ export function ResetPasswordScreen({
 
       {onGoToLogin ? (
         <View style={styles.cardFooter}>
-          <Pressable
-            onPress={onGoToLogin}
-            style={styles.backLink}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel="Back to sign in"
-          >
+          <Pressable onPress={onGoToLogin} style={styles.backLink} hitSlop={8}>
             <MaterialIcons name="arrow-back" size={16} color={colors.primary} />
             <Text style={styles.backLinkText}>Back to sign in</Text>
           </Pressable>
@@ -261,10 +247,7 @@ export function ResetPasswordScreen({
 }
 
 const styles = StyleSheet.create({
-  cardHeader: {
-    marginBottom: 20,
-    gap: 6,
-  },
+  cardHeader: { marginBottom: 20, gap: 6 },
   iconBox: {
     width: 40,
     height: 40,
@@ -274,14 +257,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headline: {
-    ...typography.headlineLgMobile,
-    color: colors.onSurface,
-  },
-  subtitle: {
-    ...typography.bodySm,
-    color: colors.onSurfaceVariant,
-  },
+  headline: { ...typography.headlineLgMobile, color: colors.onSurface },
+  subtitle: { ...typography.bodySm, color: colors.onSurfaceVariant },
   alertSuccess: {
     marginBottom: 16,
     flexDirection: 'row',
@@ -294,32 +271,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
   },
-  alertIcon: {
-    marginTop: 1,
-  },
-  alertContent: {
-    flex: 1,
-    gap: 4,
-  },
-  alertSuccessText: {
-    ...typography.bodySm,
-    color: colors.onSuccessContainer,
-  },
-  alertLink: {
-    ...typography.labelSm,
-    color: colors.onSuccessContainer,
-    textDecorationLine: 'underline',
-  },
-  form: {
-    gap: 16,
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  label: {
-    ...typography.labelMd,
-    color: colors.onSurface,
-  },
+  alertIcon: { marginTop: 1 },
+  alertContent: { flex: 1, gap: 4 },
+  alertSuccessText: { ...typography.bodySm, color: colors.onSuccessContainer },
+  alertLink: { ...typography.labelSm, color: colors.onSuccessContainer, textDecorationLine: 'underline' },
+  form: { gap: 16 },
+  fieldGroup: { gap: 6 },
+  label: { ...typography.labelMd, color: colors.onSurface },
   inputWrapper: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -329,33 +287,12 @@ const styles = StyleSheet.create({
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
   },
-  inputWrapperFocused: {
-    borderColor: colors.primary,
-    borderWidth: 1.5,
-  },
-  inputWrapperError: {
-    borderColor: colors.error,
-  },
-  input: {
-    flex: 1,
-    ...typography.bodyMd,
-    color: colors.onSurface,
-    paddingVertical: 10,
-    paddingLeft: 14,
-    paddingRight: 4,
-  },
-  eyeButton: {
-    width: 36,
-    height: 36,
-    marginRight: 4,
-    borderRadius: radii.default,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  errorText: {
-    ...typography.bodySm,
-    color: colors.error,
-  },
+  inputWrapperFocused: { borderColor: colors.primary, borderWidth: 1.5 },
+  inputWrapperError: { borderColor: colors.error },
+  leadingIcon: { marginLeft: 12, marginRight: 8 },
+  input: { flex: 1, ...typography.bodyMd, color: colors.onSurface, paddingVertical: 10, paddingRight: 4 },
+  eyeButton: { width: 36, height: 36, marginRight: 4, borderRadius: radii.default, alignItems: 'center', justifyContent: 'center' },
+  errorText: { ...typography.bodySm, color: colors.error },
   submitButton: {
     marginTop: 4,
     minHeight: 48,
@@ -369,30 +306,10 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     ...shadows.card,
   },
-  submitButtonPressed: {
-    backgroundColor: colors.primaryContainer,
-  },
-  submitButtonDisabled: {
-    opacity: 0.65,
-  },
-  submitButtonText: {
-    ...typography.labelLg,
-    color: colors.onPrimary,
-  },
-  cardFooter: {
-    marginTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: colors.outlineVariant,
-    paddingTop: 16,
-    alignItems: 'center',
-  },
-  backLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  backLinkText: {
-    ...typography.labelMd,
-    color: colors.primary,
-  },
+  submitButtonPressed: { backgroundColor: colors.primaryContainer },
+  submitButtonDisabled: { opacity: 0.65 },
+  submitButtonText: { ...typography.labelLg, color: colors.onPrimary },
+  cardFooter: { marginTop: 20, borderTopWidth: 1, borderTopColor: colors.outlineVariant, paddingTop: 16, alignItems: 'center' },
+  backLink: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  backLinkText: { ...typography.labelMd, color: colors.primary },
 });

@@ -395,6 +395,7 @@ export interface MenuItemResponse {
 
 export type GuestOrderStatus =
   | "ordered"
+  | "items_added"
   | "preparing"
   | "ready"
   | "served"
@@ -422,6 +423,8 @@ export interface GuestOrderItemRecord {
   customizations: Record<string, boolean>;
   notes: string | null;
   lineTotal: number;
+  isAddedLater?: boolean;
+  addedAt?: string | null;
 }
 
 export interface GuestOrderRecord {
@@ -433,10 +436,23 @@ export interface GuestOrderRecord {
   subtotal: number;
   notes: string | null;
   rejectionReason: string | null;
+  hasAdditionalItems?: boolean;
+  additionalItemsCount?: number;
+  lastItemAddedAt?: string | null;
   createdBy: GuestOrderActor;
   updatedBy: GuestOrderActor;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface GuestWaiterCallRecord {
+  status: "none" | "pending" | "acknowledged";
+  callId: string | null;
+  reason: string | null;
+  note: string | null;
+  requestedAt: string | null;
+  acknowledgedAt: string | null;
+  acknowledgedBy: { id: string; role: string } | null;
 }
 
 export interface GuestSessionRecord {
@@ -453,8 +469,10 @@ export interface GuestSessionRecord {
   orderStatus: GuestSessionOrderStatus;
   paymentStatus: GuestPaymentStatus;
   paymentNote: string | null;
+  paidAt?: string | null;
   sessionStatus: GuestSessionStatus;
   totalAmount: number;
+  waiterCall?: GuestWaiterCallRecord;
   orders: GuestOrderRecord[];
   createdAt: string;
   updatedAt: string;
@@ -896,6 +914,23 @@ export const apiRegistry = {
       apiClient.patch<GuestSessionResponse>(
         `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/payment-status`,
         payload,
+        { withApiKey: false }
+      ),
+    /** Acknowledge waiter call (RBAC: waiter, manager, owner) */
+    acknowledgeWaiterCall: (sessionId: string) =>
+      apiClient.patch<GuestSessionResponse>(
+        `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/call-waiter/acknowledge`,
+        {},
+        { withApiKey: false }
+      ),
+    /** Call waiter & notify manager + waiter staff (Guest API key or Staff JWT) */
+    callWaiter: (
+      sessionId: string,
+      payload?: { reason?: string; note?: string }
+    ) =>
+      apiClient.post<GuestSessionResponse>(
+        `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/call-waiter`,
+        payload ?? {},
         { withApiKey: false }
       ),
   },
