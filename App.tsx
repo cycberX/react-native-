@@ -636,6 +636,45 @@ function AppContent() {
               hotelSlug={billingHotelSlug}
             />
           );
+        case 'billing_all_bills':
+          return (
+            <ManagerBillsScreen
+              onCreateBillPress={() => setActiveRoute('billing_create_bill')}
+              onSelectBill={(bill) => {
+                setSelectedBill(bill);
+                setActiveRoute('billing_bill_detail');
+              }}
+            />
+          );
+        case 'billing_create_bill':
+          return (
+            <ManagerCreateBillScreen
+              hotelId={billingHotelId}
+              totalTables={selectedHotel?.totalTables || 0}
+              totalRooms={selectedHotel?.totalRooms || 0}
+              onCreateBill={(newBill) => {
+                setSelectedBill(newBill);
+                setActiveRoute('billing_bill_detail');
+              }}
+              onCancel={() => setActiveRoute('billing_all_bills')}
+            />
+          );
+        case 'billing_bill_detail':
+          return selectedBill ? (
+            <ManagerBillDetailScreen
+              bill={selectedBill}
+              onBack={() => setActiveRoute('billing_all_bills')}
+              onMarkPaid={(id) => void handleMarkBillPaid(id)}
+            />
+          ) : (
+            <ManagerBillsScreen
+              onCreateBillPress={() => setActiveRoute('billing_create_bill')}
+              onSelectBill={(bill) => {
+                setSelectedBill(bill);
+                setActiveRoute('billing_bill_detail');
+              }}
+            />
+          );
         case 'billing_records':
           return (
             <BillingRecordsScreen
@@ -717,10 +756,12 @@ function AppContent() {
       ? editingHotel
         ? 'Edit Hotel'
         : 'Create Hotel'
-      : activeRoute === 'manager_create_bill'
+      : activeRoute === 'manager_create_bill' || activeRoute === 'billing_create_bill'
       ? 'Create Bill'
-      : activeRoute === 'manager_bill_detail'
+      : activeRoute === 'manager_bill_detail' || activeRoute === 'billing_bill_detail'
       ? selectedBill?.id || 'Bill Details'
+      : activeRoute === 'billing_all_bills'
+      ? 'All Bills'
       : activeRoute === 'waiter_take_order'
       ? `Order · Table ${selectedWaiterTable}`
       : currentNav?.label || roleConfig.label;

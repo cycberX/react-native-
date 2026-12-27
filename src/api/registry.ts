@@ -582,6 +582,86 @@ export interface UpdateGuestPaymentStatusRequest {
   paymentNote?: string;
 }
 
+export type GuestBillAdjustmentKind = "charge" | "discount";
+export type GuestBillAdjustmentValueType = "fixed" | "percentage";
+
+export interface GuestBillAdjustmentInput {
+  kind: GuestBillAdjustmentKind;
+  label: string;
+  valueType: GuestBillAdjustmentValueType;
+  value: number;
+}
+
+export interface GuestBillAdjustmentRecord {
+  adjustmentId: string;
+  kind: GuestBillAdjustmentKind;
+  label: string;
+  valueType: GuestBillAdjustmentValueType;
+  value: number;
+  computedAmount: number;
+  appliedBy?: { id: string; role: string } | null;
+  appliedAt?: string;
+}
+
+export interface GuestBillSummary {
+  subtotal: number;
+  customChargesTotal: number;
+  discountTotal: number;
+  taxableAmount: number;
+  hasGst: boolean;
+  gstNo?: string | null;
+  gstRatePercent: number;
+  gstAmount: number;
+  cgstAmount: number;
+  sgstAmount: number;
+  grandTotal: number;
+}
+
+export interface ApplyBillAdjustmentsRequest {
+  sessionIds: string[];
+  adjustments: GuestBillAdjustmentInput[];
+  gstRatePercent?: number;
+}
+
+export interface ApplyBillAdjustmentsResponse {
+  success: true;
+  message: string;
+  data: {
+    appliedCount: number;
+    sessions: GuestSessionRecord[];
+  };
+}
+
+export interface GuestSessionBillData {
+  sessionId: string;
+  hotelId: string;
+  hotelSlug: string;
+  tableNo: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  loginTime: string;
+  orderTime: string | null;
+  orderNo: string | null;
+  orderStatus: GuestSessionOrderStatus;
+  paymentStatus: GuestPaymentStatus;
+  paymentNote: string | null;
+  paidAt: string | null;
+  sessionStatus: GuestSessionStatus;
+  itemsCount: number;
+  items: GuestOrderItemRecord[];
+  excludedOrders?: GuestOrderRecord[];
+  orders: GuestOrderRecord[];
+  adjustments: GuestBillAdjustmentRecord[];
+  summary: GuestBillSummary;
+  generatedAt: string;
+}
+
+export interface GuestSessionBillResponse {
+  success: true;
+  message?: string;
+  data: GuestSessionBillData;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Single Centralized API Function Registry                                   */
 /* -------------------------------------------------------------------------- */
@@ -931,6 +1011,31 @@ export const apiRegistry = {
       apiClient.post<GuestSessionResponse>(
         `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/call-waiter`,
         payload ?? {},
+        { withApiKey: false }
+      ),
+    /** Get complete itemized guest bill (Guest API key or Staff JWT) */
+    getBill: (sessionId: string, guestApiKey?: string) =>
+      apiClient.get<GuestSessionBillResponse>(
+        `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/bill`,
+        guestApiKey
+          ? {
+              withApiKey: false,
+              withAuth: false,
+              headers: { "x-guest-api-key": guestApiKey },
+            }
+          : { withApiKey: false }
+      ),
+    /** Apply custom charges / discounts to one or multiple bills (RBAC: manager, billing, owner) */
+    applyBillAdjustments: (payload: ApplyBillAdjustmentsRequest) =>
+      apiClient.post<ApplyBillAdjustmentsResponse>(
+        "/api/v1/guest-sessions/bill-adjustments/apply",
+        payload,
+        { withApiKey: false }
+      ),
+    /** Remove custom charge / discount from bill (RBAC: manager, billing, owner) */
+    removeBillAdjustment: (sessionId: string, adjustmentId: string) =>
+      apiClient.delete<GuestSessionResponse>(
+        `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/bill-adjustments/${encodeURIComponent(adjustmentId)}`,
         { withApiKey: false }
       ),
   },

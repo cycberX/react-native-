@@ -8,13 +8,18 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { MaterialIcons } from '@expo/vector-icons';
 
 import {
+  apiRegistry,
   getApiErrorMessage,
+  type GuestBillAdjustmentKind,
+  type GuestBillAdjustmentValueType,
   type GuestPaymentStatus,
+  type GuestSessionBillData,
   type GuestSessionRecord,
 } from '../../api';
 import { SessionListSkeleton } from '../../components/SkeletonLoader';
@@ -101,6 +106,101 @@ export function BillingSessionsScreen({
   const [modeBySession, setModeBySession] = useState<Record<string, string>>({});
   const [busySessionId, setBusySessionId] = useState<string | null>(null);
   const [detailTarget, setDetailTarget] = useState<GuestSessionRecord | null>(null);
+  const [billData, setBillData] = useState<GuestSessionBillData | null>(null);
+  const [billLoading, setBillLoading] = useState(false);
+
+  // Bill adjustments (RBAC: manager, billing, owner)
+  const [adjKind, setAdjKind] = useState<GuestBillAdjustmentKind>('charge');
+  const [adjValueType, setAdjValueType] = useState<GuestBillAdjustmentValueType>('fixed');
+  const [adjLabel, setAdjLabel] = useState('');
+  const [adjValue, setAdjValue] = useState('');
+  const [adjBusy, setAdjBusy] = useState(false);
+
+  const loadBillDetail = useCallback(async (sessionId: string) => {
+    setBillLoading(true);
+    try {
+      const res = await apiRegistry.guestSessions.getBill(sessionId);
+      setBillData(res.data ?? null);
+    } catch {
+      setBillData(null);
+    } finally {
+      setBillLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (detailTarget?.sessionId) {
+      void loadBillDetail(detailTarget.sessionId);
+    } else {
+      setBillData(null);
+      setAdjLabel('');
+      setAdjValue('');
+    }
+  }, [detailTarget?.sessionId, loadBillDetail]);
+
+  const handleApplyAdjustment = async () => {
+    if (!detailTarget || readOnly) return;
+    const numericVal = Number(adjValue);
+    if (!adjLabel.trim() || !Number.isFinite(numericVal) || numericVal <= 0) {
+      Alert.alert('Invalid adjustment', 'Enter a label and a value greater than 0.');
+      return;
+    }
+    setAdjBusy(true);
+    try {
+      await apiRegistry.guestSessions.applyBillAdjustments({
+        sessionIds: [detailTarget.sessionId],
+        adjustments: [
+          {
+            kind: adjKind,
+            label: adjLabel.trim(),
+            valueType: adjValueType,
+            value: numericVal,
+          },
+        ],
+      });
+      setAdjLabel('');
+      setAdjValue('');
+      await Promise.all([
+        loadBillDetail(detailTarget.sessionId),
+        refreshGuestSessions({
+          ...(hotelId ? { hotelId } : {}),
+          ...(hotelSlug ? { hotelSlug } : {}),
+        }),
+      ]);
+    } catch (err) {
+      Alert.alert(
+        'Adjustment failed',
+        getApiErrorMessage(err, 'Could not apply charge or discount.')
+      );
+    } finally {
+      setAdjBusy(false);
+    }
+  };
+
+  const handleRemoveAdjustment = async (adjustmentId: string) => {
+    if (!detailTarget || readOnly) return;
+    setAdjBusy(true);
+    try {
+      await apiRegistry.guestSessions.removeBillAdjustment(
+        detailTarget.sessionId,
+        adjustmentId
+      );
+      await Promise.all([
+        loadBillDetail(detailTarget.sessionId),
+        refreshGuestSessions({
+          ...(hotelId ? { hotelId } : {}),
+          ...(hotelSlug ? { hotelSlug } : {}),
+        }),
+      ]);
+    } catch (err) {
+      Alert.alert(
+        'Remove failed',
+        getApiErrorMessage(err, 'Could not remove adjustment.')
+      );
+    } finally {
+      setAdjBusy(false);
+    }
+  };
 
   const fetchSessions = useCallback(
     async (isRefresh = false) => {
@@ -377,40 +477,185 @@ export function BillingSessionsScreen({
                 </Pressable>
               </View>
 
-              <ScrollView style={styles.detailScroll}>
+              <ScrollView style={styles.detailScroll} showsVerticalScrollIndicator={false}>
                 <View style={styles.itemsBox}>
-                  {(detailTarget.orders ?? []).flatMap((o) =>
-                    o.items.map((item, idx) => (
-                      <View key={`${o.orderId}-${idx}`} style={styles.itemRow}>
-                        <Text style={styles.itemQty}>{item.quantity}×</Text>
-                        <Text style={styles.itemName}>{item.dishName}</Text>
-                        <Text style={styles.itemPrice}>₹{item.lineTotal.toFixed(0)}</Text>
-                      </View>
-                    ))
-                  )}
+                  {(billData?.items ??
+                    (detailTarget.orders ?? []).flatMap((o) => o.items)
+                  ).map((item, idx) => (
+                    <View key={`${item.itemId}-${idx}`} style={styles.itemRow}>
+                      <Text style={styles.itemQty}>{item.quantity}×</Text>
+                      <Text style={styles.itemName}>{item.dishName}</Text>
+                      <Text style={styles.itemPrice}>₹{item.lineTotal.toFixed(0)}</Text>
+                    </View>
+                  ))}
                   {(detailTarget.orders ?? []).length === 0 ? (
                     <Text style={styles.emptySub}>No dishes ordered yet.</Text>
                   ) : null}
                 </View>
+
+                {/* Applied Adjustments (from hosted cloud bill API) */}
+                {billLoading ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={colors.primary}
+                    style={{ marginVertical: 10 }}
+                  />
+                ) : (billData?.adjustments ?? []).length > 0 ? (
+                  <View style={styles.adjListBox}>
+                    <Text style={styles.adjSectionTitle}>Applied Adjustments</Text>
+                    {(billData?.adjustments ?? []).map((adj) => (
+                      <View key={adj.adjustmentId} style={styles.adjRow}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.adjLabel}>
+                            {adj.kind === 'discount' ? '− ' : '+ '}
+                            {adj.label}
+                          </Text>
+                          <Text style={styles.adjMeta}>
+                            {adj.kind} ·{' '}
+                            {adj.valueType === 'percentage'
+                              ? `${adj.value}%`
+                              : `₹${adj.value}`}
+                          </Text>
+                        </View>
+                        <Text
+                          style={[
+                            styles.adjAmount,
+                            adj.kind === 'discount'
+                              ? { color: colors.success }
+                              : { color: colors.onSurface },
+                          ]}
+                        >
+                          {adj.kind === 'discount' ? '−' : '+'}₹
+                          {adj.computedAmount.toFixed(0)}
+                        </Text>
+                        {!readOnly && (
+                          <Pressable
+                            disabled={adjBusy}
+                            onPress={() => void handleRemoveAdjustment(adj.adjustmentId)}
+                            hitSlop={8}
+                          >
+                            <MaterialIcons name="delete-outline" size={18} color={colors.error} />
+                          </Pressable>
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {/* Add Charge / Discount (RBAC: manager, billing, owner) */}
+                {!readOnly && (
+                  <View style={styles.adjFormBox}>
+                    <Text style={styles.adjSectionTitle}>Add Charge / Discount</Text>
+                    <View style={styles.toggleRow}>
+                      {(['charge', 'discount'] as const).map((k) => (
+                        <Pressable
+                          key={k}
+                          onPress={() => setAdjKind(k)}
+                          style={[
+                            styles.smallToggle,
+                            adjKind === k && styles.smallToggleActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.smallToggleText,
+                              adjKind === k && styles.smallToggleTextActive,
+                            ]}
+                          >
+                            {k === 'charge' ? '+ Charge' : '− Discount'}
+                          </Text>
+                        </Pressable>
+                      ))}
+                      {(['fixed', 'percentage'] as const).map((t) => (
+                        <Pressable
+                          key={t}
+                          onPress={() => setAdjValueType(t)}
+                          style={[
+                            styles.smallToggle,
+                            adjValueType === t && styles.smallToggleActiveAlt,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.smallToggleText,
+                              adjValueType === t && { color: colors.primary },
+                            ]}
+                          >
+                            {t === 'fixed' ? '₹' : '%'}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    <View style={styles.adjInputsRow}>
+                      <TextInput
+                        value={adjLabel}
+                        onChangeText={setAdjLabel}
+                        placeholder="Label (e.g. Packaging)"
+                        placeholderTextColor={colors.outline}
+                        style={[styles.adjInput, { flex: 1.5 }]}
+                      />
+                      <TextInput
+                        value={adjValue}
+                        onChangeText={setAdjValue}
+                        placeholder={adjValueType === 'fixed' ? 'Amt' : '%'}
+                        placeholderTextColor={colors.outline}
+                        keyboardType="numeric"
+                        style={[styles.adjInput, { flex: 0.7 }]}
+                      />
+                      <Pressable
+                        disabled={adjBusy}
+                        onPress={() => void handleApplyAdjustment()}
+                        style={styles.adjApplyBtn}
+                      >
+                        <Text style={styles.adjApplyText}>Apply</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
               </ScrollView>
 
               <View style={styles.detailTotals}>
                 <View style={styles.totalLine}>
                   <Text style={styles.totalLabel}>Subtotal</Text>
                   <Text style={styles.totalVal}>
-                    ₹{(Number(detailTarget.totalAmount) || 0).toLocaleString()}
+                    ₹{(billData?.summary.subtotal ?? Number(detailTarget.totalAmount) ?? 0).toLocaleString()}
                   </Text>
                 </View>
-                <View style={styles.totalLine}>
-                  <Text style={styles.totalLabel}>GST (5%)</Text>
-                  <Text style={styles.totalVal}>
-                    ₹{Math.round((Number(detailTarget.totalAmount) || 0) * 0.05).toLocaleString()}
-                  </Text>
-                </View>
+                {(billData?.summary.customChargesTotal ?? 0) > 0 ? (
+                  <View style={styles.totalLine}>
+                    <Text style={styles.totalLabel}>Custom Charges</Text>
+                    <Text style={styles.totalVal}>
+                      +₹{billData?.summary.customChargesTotal.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+                {(billData?.summary.discountTotal ?? 0) > 0 ? (
+                  <View style={styles.totalLine}>
+                    <Text style={styles.totalLabel}>Discount</Text>
+                    <Text style={[styles.totalVal, { color: colors.success }]}>
+                      −₹{billData?.summary.discountTotal.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : null}
+                {billData?.summary.hasGst ? (
+                  <View style={styles.totalLine}>
+                    <Text style={styles.totalLabel}>
+                      GST ({billData.summary.gstRatePercent}%)
+                    </Text>
+                    <Text style={styles.totalVal}>
+                      ₹{billData.summary.gstAmount.toLocaleString()}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.totalLine}>
+                    <Text style={styles.totalLabel}>GST</Text>
+                    <Text style={styles.totalVal}>₹0 (No GSTIN)</Text>
+                  </View>
+                )}
                 <View style={[styles.totalLine, styles.grandLine]}>
                   <Text style={styles.grandLabel}>Grand Total</Text>
                   <Text style={styles.grandVal}>
-                    ₹{Math.round((Number(detailTarget.totalAmount) || 0) * 1.05).toLocaleString()}
+                    ₹{(billData?.summary.grandTotal ?? Number(detailTarget.totalAmount) ?? 0).toLocaleString()}
                   </Text>
                 </View>
               </View>
@@ -559,7 +804,69 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  detailScroll: { maxHeight: 200 },
+  detailScroll: { maxHeight: 300 },
+  adjListBox: {
+    marginTop: 10,
+    backgroundColor: colors.surfaceContainerLow,
+    borderRadius: radii.default,
+    padding: 10,
+    gap: 6,
+  },
+  adjSectionTitle: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: 12,
+    color: colors.onSurfaceVariant,
+  },
+  adjRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  adjLabel: { fontFamily: fonts.bodyMedium, fontSize: 13, color: colors.onSurface },
+  adjMeta: { fontFamily: fonts.body, fontSize: 11, color: colors.onSurfaceVariant },
+  adjAmount: { fontFamily: fonts.monoMedium, fontSize: 13 },
+  adjFormBox: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    borderRadius: radii.default,
+    padding: 10,
+    gap: 8,
+  },
+  toggleRow: { flexDirection: 'row', gap: 6 },
+  smallToggle: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: radii.sm,
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  smallToggleActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  smallToggleActiveAlt: { backgroundColor: colors.surfaceVariant, borderColor: colors.primary },
+  smallToggleText: { fontFamily: fonts.bodyMedium, fontSize: 11, color: colors.onSurfaceVariant },
+  smallToggleTextActive: { color: colors.onPrimary },
+  adjInputsRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  adjInput: {
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    borderRadius: radii.sm,
+    backgroundColor: colors.surfaceContainerLowest,
+    paddingHorizontal: 8,
+    height: 36,
+    fontFamily: fonts.body,
+    fontSize: 12,
+    color: colors.onSurface,
+  },
+  adjApplyBtn: {
+    backgroundColor: colors.secondary,
+    borderRadius: radii.sm,
+    height: 36,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adjApplyText: { fontFamily: fonts.bodySemiBold, fontSize: 12, color: colors.onSecondary },
   itemsBox: { backgroundColor: colors.surfaceContainerLow, borderRadius: radii.default, padding: 12, gap: 6 },
   itemRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   itemQty: { fontFamily: fonts.monoMedium, fontSize: 13, color: colors.primary, width: 26 },

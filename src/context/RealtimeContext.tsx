@@ -109,6 +109,7 @@ function shouldNotifyRole(
         role === "owner"
       );
     case "guest_payment:status_changed":
+    case "guest_bill:updated":
     case "guest_session:closed":
       return role === "billing" || role === "manager" || role === "owner";
     case "guest_session:deleted":
@@ -438,6 +439,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         staff.isStaff &&
         (event.startsWith("guest_order:") ||
           event.startsWith("guest_payment:") ||
+          event.startsWith("guest_bill:") ||
           event.startsWith("guest_waiter:") ||
           event === "guest_session:created" ||
           event === "guest_session:updated" ||

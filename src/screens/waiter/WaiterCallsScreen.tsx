@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -34,16 +34,29 @@ export function WaiterCallsScreen() {
   } = useRealtime();
 
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await refreshGuestSessions();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refreshGuestSessions]);
+  const fetchCalls = useCallback(
+    async (isRefresh = false) => {
+      if (isRefresh) setRefreshing(true);
+      setError(null);
+      try {
+        await refreshGuestSessions();
+      } catch (err) {
+        setError(getApiErrorMessage(err, 'Failed to load waiter calls.'));
+      } finally {
+        if (isRefresh) setRefreshing(false);
+      }
+    },
+    [refreshGuestSessions]
+  );
+
+  useEffect(() => {
+    void fetchCalls(false);
+  }, [fetchCalls]);
+
+  const onRefresh = useCallback(() => void fetchCalls(true), [fetchCalls]);
 
   const { pendingCalls, acknowledgedCalls } = useMemo(() => {
     const pending = guestSessions
@@ -110,6 +123,14 @@ export function WaiterCallsScreen() {
           </Text>
         </View>
       </View>
+
+      {error ? (
+        <Pressable onPress={() => void fetchCalls(false)} style={styles.errorBanner}>
+          <MaterialIcons name="error-outline" size={18} color={colors.error} />
+          <Text style={styles.errorText}>{error}</Text>
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      ) : null}
 
       {showSkeleton ? (
         <SessionListSkeleton count={3} />
@@ -364,5 +385,24 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.onSurfaceVariant,
     textAlign: 'center',
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.errorContainer,
+    borderRadius: radii.default,
+    padding: 12,
+  },
+  errorText: {
+    flex: 1,
+    fontFamily: fonts.bodyMedium,
+    fontSize: 13,
+    color: colors.onErrorContainer,
+  },
+  retryText: {
+    fontFamily: fonts.bodySemiBold,
+    fontSize: 13,
+    color: colors.primary,
   },
 });

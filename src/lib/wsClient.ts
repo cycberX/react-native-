@@ -28,7 +28,8 @@ export type WsInboundEventType =
   | "guest_payment:update_status"
   | "guest_session:close"
   | "guest_session:call_waiter"
-  | "guest_session:acknowledge_waiter_call";
+  | "guest_session:acknowledge_waiter_call"
+  | "guest_bill:apply_adjustments";
 
 export type WsOutboundEventType =
   | "connected"
@@ -47,6 +48,7 @@ export type WsOutboundEventType =
   | "guest_order:status_changed"
   | "guest_payment:status_changed"
   | "guest_payment:paid"
+  | "guest_bill:updated"
   | "guest_waiter:called"
   | "guest_waiter:acknowledged"
   | "error";
@@ -434,6 +436,14 @@ export class SocialDineWsClient {
 
   updatePaymentStatus(payload: WsUpdatePaymentStatusPayload): boolean {
     return this.send("guest_payment:update_status", payload);
+  }
+
+  callWaiter(payload: { sessionId: string; reason?: string; note?: string }): boolean {
+    return this.send("guest_session:call_waiter", payload);
+  }
+
+  acknowledgeWaiterCall(sessionId: string): boolean {
+    return this.send("guest_session:acknowledge_waiter_call", { sessionId });
   }
 
   closeSession(payload: WsCloseSessionPayload): boolean {

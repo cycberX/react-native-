@@ -14,6 +14,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 
 import { apiRegistry, getApiErrorMessage, type ApiMenuItem } from '../../api';
 import { SkeletonBox } from '../../components/SkeletonLoader';
+import { useRealtime } from '../../context/RealtimeContext';
+import { normalizeTableCode } from '../../lib/guestSessionStorage';
 import { BillRecord, BillStatus } from '../../types/bills';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
 
@@ -36,9 +38,10 @@ export function ManagerCreateBillScreen({
   onCreateBill,
   onCancel,
 }: ManagerCreateBillScreenProps) {
+  const { guestSessions, liveTableStatusMap } = useRealtime();
   const [step, setStep] = useState<'source' | 'items'>('source');
-  const [source, setSource] = useState<OrderSource>('walk_in');
-  const [selectedLabel, setSelectedLabel] = useState<string>('Walk-in');
+  const [source, setSource] = useState<OrderSource>('table');
+  const [selectedLabel, setSelectedLabel] = useState<string>('');
   const [targetSearch, setTargetSearch] = useState('');
 
   const [menuItems, setMenuItems] = useState<ApiMenuItem[]>([]);
@@ -78,23 +81,59 @@ export function ManagerCreateBillScreen({
     void loadMenu();
   }, [loadMenu]);
 
+  const occupiedSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of guestSessions) {
+      if (s.sessionStatus !== 'active') continue;
+      if (hotelId && s.hotelId && s.hotelId !== hotelId) continue;
+      const raw = (s.tableNo || '').trim().toUpperCase();
+      if (!raw) continue;
+      set.add(raw);
+      const norm = normalizeTableCode(raw);
+      if (norm) set.add(norm);
+    }
+    return set;
+  }, [guestSessions, hotelId]);
+
+  const isTargetOccupied = useCallback(
+    (targetId: string) => {
+      const upper = targetId.trim().toUpperCase();
+      if (occupiedSet.has(upper)) return true;
+      const norm = normalizeTableCode(upper);
+      if (norm && occupiedSet.has(norm)) return true;
+      const live =
+        (hotelId && norm ? liveTableStatusMap[`${hotelId}:${norm}`] : undefined) ||
+        (norm ? liveTableStatusMap[norm] : undefined);
+      return Boolean(live && live !== 'available');
+    },
+    [occupiedSet, hotelId, liveTableStatusMap]
+  );
+
   const tableOptions = useMemo(
     () =>
       Array.from({ length: Math.max(0, totalTables) }, (_, i) => {
         const num = String(i + 1).padStart(2, '0');
-        return { id: `T-${num}`, label: `Table ${num}` };
+        const id = `T-${num}`;
+        return { id, label: `Table ${num}`, occupied: isTargetOccupied(id) };
       }),
-    [totalTables]
+    [totalTables, isTargetOccupied]
   );
 
   const roomOptions = useMemo(
     () =>
       Array.from({ length: Math.max(0, totalRooms) }, (_, i) => {
         const num = String(i + 1).padStart(2, '0');
-        return { id: `R-${num}`, label: `Room ${num}` };
+        const id = `R-${num}`;
+        return { id, label: `Room ${num}`, occupied: isTargetOccupied(id) };
       }),
-    [totalRooms]
+    [totalRooms, isTargetOccupied]
   );
+
+  const activeTargetStats = useMemo(() => {
+    const list = source === 'table' ? tableOptions : source === 'room' ? roomOptions : [];
+    const occupied = list.filter((i) => i.occupied).length;
+    return { total: list.length, occupied, available: list.length - occupied };
+  }, [source, tableOptions, roomOptions]);
 
   const filteredTargets = useMemo(() => {
     const list = source === 'table' ? tableOptions : source === 'room' ? roomOptions : [];
@@ -263,9 +302,25 @@ export function ManagerCreateBillScreen({
 
             {source === 'table' || source === 'room' ? (
               <View style={styles.card}>
-                <Text style={styles.sectionTitle}>
-                  Select {source === 'table' ? `table (${totalTables})` : `room (${totalRooms})`}
-                </Text>
+                <View style={styles.targetHeaderRow}>
+                  <Text style={styles.sectionTitle}>
+                    Select {source === 'table' ? `table (${totalTables})` : `room (${totalRooms})`}
+                  </Text>
+                  <View style={styles.legendRow}>
+                    <View style={styles.legendItem}>
+                      <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
+                      <Text style={styles.legendText}>
+                        Free ({activeTargetStats.available})
+                      </Text>
+                    </View>
+                    <View style={styles.legendItem}>
+                      <View style={[styles.legendDot, { backgroundColor: colors.warning }]} />
+                      <Text style={styles.legendText}>
+                        Occupied ({activeTargetStats.occupied})
+                      </Text>
+                    </View>
+                  </View>
+                </View>
 
                 <View style={styles.searchBox}>
                   <MaterialIcons name="search" size={18} color={colors.onSurfaceVariant} />
@@ -290,29 +345,47 @@ export function ManagerCreateBillScreen({
                     nestedScrollEnabled
                     showsVerticalScrollIndicator={false}
                   >
-                    {filteredTargets.map((item) => (
-                      <Pressable
-                        key={item.id}
-                        onPress={() => {
-                          setSelectedLabel(item.label);
-                          animateStep('items');
-                        }}
-                        style={({ pressed }) => [
-                          styles.targetTile,
-                          selectedLabel === item.label && styles.targetTileActive,
-                          pressed && styles.targetTilePressed,
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.targetTileText,
-                            selectedLabel === item.label && { color: colors.onPrimary },
+                    {filteredTargets.map((item) => {
+                      const isSelected = selectedLabel === item.label;
+                      return (
+                        <Pressable
+                          key={item.id}
+                          onPress={() => {
+                            setSelectedLabel(item.label);
+                            animateStep('items');
+                          }}
+                          style={({ pressed }) => [
+                            styles.targetTile,
+                            item.occupied ? styles.targetTileOccupied : styles.targetTileAvailable,
+                            isSelected && styles.targetTileActive,
+                            pressed && styles.targetTilePressed,
                           ]}
                         >
-                          {item.id}
-                        </Text>
-                      </Pressable>
-                    ))}
+                          <Text
+                            style={[
+                              styles.targetTileText,
+                              item.occupied
+                                ? { color: colors.onWarningContainer }
+                                : { color: colors.onSuccessContainer },
+                              isSelected && { color: colors.onPrimary },
+                            ]}
+                          >
+                            {item.id}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.targetStatusLabel,
+                              item.occupied
+                                ? { color: colors.warning }
+                                : { color: colors.success },
+                              isSelected && { color: colors.onPrimaryContainer },
+                            ]}
+                          >
+                            {item.occupied ? 'Occupied' : 'Available'}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </ScrollView>
                 )}
               </View>
@@ -515,21 +588,43 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
   },
   searchInput: { flex: 1, ...typography.bodySm, color: colors.onSurface },
-  targetScroll: { maxHeight: 260 },
+  targetHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  legendRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  legendDot: { width: 8, height: 8, borderRadius: 4 },
+  legendText: { ...typography.labelSm, fontSize: 11, color: colors.onSurfaceVariant },
+  targetScroll: { maxHeight: 280 },
   targetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   targetTile: {
-    width: '22.8%',
-    minWidth: 64,
-    paddingVertical: 11,
+    width: '31%',
+    minWidth: 84,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
     borderRadius: radii.default,
     borderWidth: 1,
     borderColor: colors.outlineVariant,
     backgroundColor: colors.surfaceContainerLowest,
     alignItems: 'center',
+    gap: 2,
+  },
+  targetTileAvailable: {
+    backgroundColor: '#E8F7EC',
+    borderColor: '#72C98A',
+  },
+  targetTileOccupied: {
+    backgroundColor: colors.warningContainer,
+    borderColor: '#E59B69',
   },
   targetTileActive: { borderColor: colors.primary, backgroundColor: colors.primary },
-  targetTilePressed: { backgroundColor: colors.surfaceVariant },
+  targetTilePressed: { opacity: 0.85 },
   targetTileText: { ...typography.monoSm, color: colors.onSurface },
+  targetStatusLabel: { ...typography.labelSm, fontSize: 10 },
   emptyText: { ...typography.bodySm, color: colors.onSurfaceVariant, textAlign: 'center', paddingVertical: 10 },
   selectedBanner: {
     flexDirection: 'row',
