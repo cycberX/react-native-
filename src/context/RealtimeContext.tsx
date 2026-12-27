@@ -22,7 +22,7 @@ import {
   type UpdateGuestPaymentStatusRequest,
   type UpdateGuestSessionRequest,
 } from "../api";
-import { Alert, Vibration } from "react-native";
+import { Alert, AppState, Vibration } from "react-native";
 import {
   clearAllGuestCache,
   clearGuestSessionAuth,
@@ -45,6 +45,10 @@ import {
   unlockAlertAudio,
   type AlertSoundKind,
 } from "../lib/alertSound";
+import {
+  initDeviceNotifications,
+  presentOsNotification,
+} from "../lib/pushNotifications";
 import { getOrCreateDeviceId } from "../lib/tableSession";
 import type { TableOrderStatus } from "../lib/tableStatus";
 import {
@@ -76,11 +80,14 @@ function shouldNotifyRole(
 ): boolean {
   switch (event) {
     case "guest_session:created":
+    case "guest_session:updated":
+    case "guest_session:expired":
       return (
         role === "owner" ||
         role === "manager" ||
         role === "receptionist" ||
-        role === "waiter"
+        role === "waiter" ||
+        role === "billing"
       );
     case "guest_order:created":
     case "guest_order:items_added":
@@ -89,17 +96,18 @@ function shouldNotifyRole(
         role === "waiter" ||
         role === "manager" ||
         role === "owner" ||
-        role === "billing"
+        role === "billing" ||
+        role === "receptionist"
       );
     case "guest_order:status_changed":
       if (orderStatus === "preparing" || orderStatus === "rejected") {
-        return role === "waiter" || role === "manager" || role === "owner";
+        return role === "waiter" || role === "manager" || role === "owner" || role === "chef";
       }
       if (orderStatus === "ready") {
-        return role === "waiter" || role === "manager" || role === "owner";
+        return role === "waiter" || role === "manager" || role === "owner" || role === "chef";
       }
       if (orderStatus === "served" || orderStatus === "completed") {
-        return role === "billing" || role === "manager" || role === "owner";
+        return role === "billing" || role === "manager" || role === "owner" || role === "waiter";
       }
       return (
         role === "chef" ||
@@ -109,14 +117,25 @@ function shouldNotifyRole(
         role === "owner"
       );
     case "guest_payment:status_changed":
+    case "guest_payment:paid":
     case "guest_bill:updated":
     case "guest_session:closed":
-      return role === "billing" || role === "manager" || role === "owner";
+      return (
+        role === "billing" ||
+        role === "manager" ||
+        role === "owner" ||
+        role === "receptionist"
+      );
     case "guest_session:deleted":
       return role === "manager" || role === "owner" || role === "superadmin";
     case "guest_waiter:called":
     case "guest_waiter:acknowledged":
-      return role === "waiter" || role === "manager" || role === "owner";
+      return (
+        role === "waiter" ||
+        role === "manager" ||
+        role === "owner" ||
+        role === "receptionist"
+      );
     default:
       return false;
   }
@@ -177,6 +196,11 @@ interface RealtimeContextValue {
   ) => Promise<GuestSessionRecord>;
   closeGuestSession: (sessionId: string) => Promise<GuestSessionRecord>;
   deleteGuestSession: (sessionId: string) => Promise<void>;
+  callWaiter: (
+    sessionId: string,
+    payload?: { reason?: string; note?: string },
+    guestApiKey?: string
+  ) => Promise<GuestSessionRecord>;
   acknowledgeWaiterCall: (sessionId: string) => Promise<GuestSessionRecord>;
   clearGuestSessionAndCache: () => void;
 }
@@ -236,15 +260,23 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   const notifyDevice = useCallback(
     (
       sound: AlertSoundKind,
-      opts: { variant: "success" | "error" | "warning" | "info"; title: string; description?: string }
+      opts: {
+        variant: "success" | "error" | "warning" | "info";
+        title: string;
+        description?: string;
+        isWaiterCall?: boolean;
+        data?: Record<string, unknown>;
+      }
     ) => {
       playLoudAlertSound(sound);
       showDeviceNotification(opts.title, opts.description);
-      try {
-        Vibration.vibrate(sound === "order" ? [0, 180, 90, 180] : 140);
-      } catch {
-        // ignore vibration errors
-      }
+      void presentOsNotification({
+        kind: sound,
+        title: opts.title,
+        body: opts.description,
+        isWaiterCall: opts.isWaiterCall,
+        data: opts.data,
+      });
       const entry: RealtimeNotification = {
         id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         title: opts.title,
@@ -253,18 +285,23 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         read: false,
       };
-      setNotifications((prev) => [entry, ...prev].slice(0, 40));
+      setNotifications((prev) => [entry, ...prev].slice(0, 50));
       setLatestToast(entry);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       toastTimerRef.current = setTimeout(() => {
         setLatestToast(null);
-      }, 4200);
+      }, 4500);
       if (opts.variant === "error") {
         Alert.alert(opts.title, opts.description);
       }
     },
     []
   );
+
+  // Initialize native OS notification channels & permissions
+  useEffect(() => {
+    void initDeviceNotifications();
+  }, []);
 
   // Unlock loud alert audio & request browser notification permission on first user gesture (web only)
   useEffect(() => {
@@ -436,6 +473,34 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           setActiveGuestSession(session);
         }
       } else if (
+        (event === "guest_waiter:called" || event === "guest_waiter:acknowledged") &&
+        sessionId
+      ) {
+        const envelopeData = (envelope.data ?? envelope.payload) as Record<string, unknown> | undefined;
+        const incomingCall = envelopeData?.waiterCall as GuestSessionRecord["waiterCall"] | undefined;
+        if (incomingCall && staff.isStaff) {
+          setGuestSessions((prev) => {
+            const exists = prev.some((s) => s.sessionId === sessionId);
+            if (!exists) return prev;
+            const next = prev.map((s) =>
+              s.sessionId === sessionId ? { ...s, waiterCall: incomingCall } : s
+            );
+            saveStaffGuestSessionsCache(next);
+            return next;
+          });
+        }
+        if (incomingCall && guestAuth && sessionId === guestAuth.sessionId) {
+          setActiveGuestSessionState((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, waiterCall: incomingCall };
+            saveActiveGuestSessionData(next);
+            return next;
+          });
+        }
+        if (staff.isStaff) {
+          void refreshGuestSessions().catch(() => {});
+        }
+      } else if (
         staff.isStaff &&
         (event.startsWith("guest_order:") ||
           event.startsWith("guest_payment:") ||
@@ -529,21 +594,40 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           notifyDevice("info", {
             variant: "info",
             title: `New guest session · ${tableText}`,
-            description: session?.guestName || "Guest joined dining session.",
+            description: session?.guestName || "Guest checked in.",
+            data: { event, sessionId },
+          });
+          break;
+        case "guest_session:updated":
+          notifyDevice("info", {
+            variant: "info",
+            title: `Session updated · ${tableText}`,
+            description: session?.guestName || "Guest session details updated.",
+            data: { event, sessionId },
+          });
+          break;
+        case "guest_session:expired":
+          notifyDevice("alert", {
+            variant: "warning",
+            title: `Session expired · ${tableText}`,
+            description: "Session timed out or cleared.",
+            data: { event, sessionId },
           });
           break;
         case "guest_order:created":
           notifyDevice("order", {
             variant: "warning",
-            title: `New order ${orderNo}`.trim(),
+            title: `Order placed ${orderNo}`.trim(),
             description: `${tableText}${order ? ` · ${order.items.length} item(s)` : ""}`,
+            data: { event, sessionId, orderNo },
           });
           break;
         case "guest_order:items_added":
           notifyDevice("order", {
             variant: "info",
             title: `Items added · ${orderNo}`.trim(),
-            description: tableText,
+            description: `${tableText}${order?.additionalItemsCount ? ` · +${order.additionalItemsCount} item(s)` : ""}`,
+            data: { event, sessionId, orderNo },
           });
           break;
         case "guest_order:status_changed": {
@@ -557,6 +641,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
                 : "info",
             title: `${orderNo || "Order"} → ${order?.status ?? session?.orderStatus ?? "updated"}`,
             description: order?.rejectionReason || tableText,
+            data: { event, sessionId, orderNo },
           });
           break;
         }
@@ -565,12 +650,32 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             variant: session?.paymentStatus === "paid" ? "success" : "info",
             title: `Payment ${session?.paymentStatus ?? "updated"} · ${tableText}`,
             description: session?.paymentNote || undefined,
+            data: { event, sessionId },
+          });
+          break;
+        case "guest_payment:paid":
+          notifyDevice("payment", {
+            variant: "success",
+            title: `Payment received · ${tableText}`,
+            description: session?.totalAmount ? `₹${session.totalAmount}` : "Bill settled.",
+            data: { event, sessionId },
+          });
+          break;
+        case "guest_bill:updated":
+          notifyDevice("payment", {
+            variant: "info",
+            title: `Bill updated · ${tableText}`,
+            description: session?.totalAmount
+              ? `Updated total: ₹${session.totalAmount}`
+              : "Custom charge or discount updated.",
+            data: { event, sessionId },
           });
           break;
         case "guest_session:closed":
           notifyDevice("info", {
             variant: "info",
             title: `Session closed · ${tableText}`,
+            data: { event, sessionId },
           });
           break;
         case "guest_session:deleted":
@@ -578,19 +683,30 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             variant: "warning",
             title: "Guest session deleted",
             description: sessionId || undefined,
+            data: { event, sessionId },
           });
           break;
-        case "guest_waiter:called":
+        case "guest_waiter:called": {
+          const envelopeData = (envelope.data ?? envelope.payload) as Record<string, unknown> | undefined;
+          const callObj = envelopeData?.waiterCall as { reason?: string; note?: string } | undefined;
           notifyDevice("order", {
             variant: "warning",
             title: `Waiter called · ${tableText}`,
-            description: session?.guestName || "Guest requested assistance.",
+            description:
+              callObj?.reason ||
+              session?.waiterCall?.reason ||
+              session?.guestName ||
+              "Guest requested assistance.",
+            isWaiterCall: true,
+            data: { event, sessionId },
           });
           break;
+        }
         case "guest_waiter:acknowledged":
           notifyDevice("info", {
             variant: "success",
             title: `Call acknowledged · ${tableText}`,
+            data: { event, sessionId },
           });
           break;
       }
@@ -612,6 +728,29 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       offAny();
     };
   }, [handleWsEvent, refreshGuestSessions]);
+
+  // Keep WebSocket healthy across background/foreground transitions without 3rd-party push
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        const token = getAuthToken();
+        if (staffRef.current.isStaff && token) {
+          if (wsClient.getConnectionStatus() !== "connected") {
+            wsClient.connectStaff(token);
+          }
+          void refreshGuestSessions().catch(() => {});
+        } else if (guestAuthRef.current?.sessionId && guestAuthRef.current?.apiKey) {
+          if (wsClient.getConnectionStatus() !== "connected") {
+            wsClient.connectGuest(
+              guestAuthRef.current.sessionId,
+              guestAuthRef.current.apiKey
+            );
+          }
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [refreshGuestSessions]);
 
   // Connect Staff WS or Guest WS depending on auth state
   useEffect(() => {
@@ -835,6 +974,34 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     [markSelfEcho, removeStaffSession]
   );
 
+  const callWaiter = useCallback(
+    async (
+      sessionId: string,
+      payload?: { reason?: string; note?: string },
+      guestApiKey?: string
+    ): Promise<GuestSessionRecord> => {
+      markSelfEcho("guest_waiter:called", sessionId);
+      const effectiveGuestKey =
+        guestApiKey ??
+        (!staffRef.current.isStaff && guestAuthRef.current?.sessionId === sessionId
+          ? guestAuthRef.current.apiKey
+          : undefined);
+      const res = await apiRegistry.guestSessions.callWaiter(
+        sessionId,
+        payload,
+        effectiveGuestKey
+      );
+      if (res.data) {
+        if (staffRef.current.isStaff) upsertStaffSession(res.data);
+        if (guestAuthRef.current?.sessionId === sessionId) {
+          setActiveGuestSession(res.data);
+        }
+      }
+      return res.data;
+    },
+    [markSelfEcho, upsertStaffSession, setActiveGuestSession]
+  );
+
   const acknowledgeWaiterCall = useCallback(
     async (sessionId: string): Promise<GuestSessionRecord> => {
       markSelfEcho("guest_waiter:acknowledged", sessionId);
@@ -897,6 +1064,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         updateGuestSession,
         closeGuestSession,
         deleteGuestSession,
+        callWaiter,
         acknowledgeWaiterCall,
         clearGuestSessionAndCache,
       }}

@@ -1006,12 +1006,19 @@ export const apiRegistry = {
     /** Call waiter & notify manager + waiter staff (Guest API key or Staff JWT) */
     callWaiter: (
       sessionId: string,
-      payload?: { reason?: string; note?: string }
+      payload?: { reason?: string; note?: string },
+      guestApiKey?: string
     ) =>
       apiClient.post<GuestSessionResponse>(
         `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/call-waiter`,
         payload ?? {},
-        { withApiKey: false }
+        guestApiKey
+          ? {
+              withApiKey: false,
+              withAuth: false,
+              headers: { "x-guest-api-key": guestApiKey },
+            }
+          : { withApiKey: false }
       ),
     /** Get complete itemized guest bill (Guest API key or Staff JWT) */
     getBill: (sessionId: string, guestApiKey?: string) =>
