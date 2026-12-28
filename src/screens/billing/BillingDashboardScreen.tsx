@@ -168,7 +168,7 @@ export function BillingDashboardScreen({
         <View style={styles.kpiGrid}>
           <Pressable
             style={({ pressed }) => [styles.kpiCard, pressed && styles.pressed]}
-            onPress={() => onNavigate('billing_sessions')}
+            onPress={() => onNavigate('billing_all_bills')}
           >
             <Text style={styles.kpiLabel}>Total Orders</Text>
             <Text style={styles.kpiValue}>{stats.totalOrders}</Text>
@@ -192,7 +192,7 @@ export function BillingDashboardScreen({
               styles.kpiCardWarn,
               pressed && styles.pressed,
             ]}
-            onPress={() => onNavigate('billing_sessions')}
+            onPress={() => onNavigate('billing_all_bills')}
           >
             <Text style={[styles.kpiLabel, { color: colors.onWarningContainer }]}>
               Pending Bills
@@ -220,7 +220,7 @@ export function BillingDashboardScreen({
       <View style={styles.sectionCard}>
         <View style={styles.sectionHeader}>
           <Text style={styles.sectionTitle}>Pending Bills</Text>
-          <Pressable onPress={() => onNavigate('billing_sessions')}>
+          <Pressable onPress={() => onNavigate('billing_all_bills')}>
             <Text style={styles.sectionLink}>View all</Text>
           </Pressable>
         </View>

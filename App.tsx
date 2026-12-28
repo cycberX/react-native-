@@ -657,7 +657,7 @@ function AppContent() {
       const billingHotelName = selectedHotel?.name || user?.property || 'Billing Desk';
 
       switch (activeRoute) {
-        case 'billing_sessions':
+        case 'billing_all_bills':
           return (
             <BillingSessionsScreen
               hotelId={billingHotelId}
@@ -665,16 +665,6 @@ function AppContent() {
               hotelName={billingHotelName}
               hotelAddress={selectedHotel?.fullAddress}
               gstNo={selectedHotel?.gstNo}
-            />
-          );
-        case 'billing_all_bills':
-          return (
-            <ManagerBillsScreen
-              onCreateBillPress={() => setActiveRoute('billing_create_bill')}
-              onSelectBill={(bill) => {
-                setSelectedBill(bill);
-                setActiveRoute('billing_bill_detail');
-              }}
             />
           );
         case 'billing_create_bill':
@@ -698,12 +688,12 @@ function AppContent() {
               onMarkPaid={(id) => void handleMarkBillPaid(id)}
             />
           ) : (
-            <ManagerBillsScreen
-              onCreateBillPress={() => setActiveRoute('billing_create_bill')}
-              onSelectBill={(bill) => {
-                setSelectedBill(bill);
-                setActiveRoute('billing_bill_detail');
-              }}
+            <BillingSessionsScreen
+              hotelId={billingHotelId}
+              hotelSlug={billingHotelSlug}
+              hotelName={billingHotelName}
+              hotelAddress={selectedHotel?.fullAddress}
+              gstNo={selectedHotel?.gstNo}
             />
           );
         case 'billing_records':

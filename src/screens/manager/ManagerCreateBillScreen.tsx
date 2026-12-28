@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   Easing,
@@ -38,7 +39,13 @@ export function ManagerCreateBillScreen({
   onCreateBill,
   onCancel,
 }: ManagerCreateBillScreenProps) {
-  const { guestSessions, liveTableStatusMap } = useRealtime();
+  const {
+    guestSessions,
+    liveTableStatusMap,
+    refreshGuestSessions,
+    updateGuestPaymentStatus,
+  } = useRealtime();
+  const [submitting, setSubmitting] = useState(false);
   const [step, setStep] = useState<'source' | 'items'>('source');
   const [source, setSource] = useState<OrderSource>('table');
   const [selectedLabel, setSelectedLabel] = useState<string>('');
@@ -233,33 +240,102 @@ export function ManagerCreateBillScreen({
     setAdjValue('');
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (selectedItems.length === 0) {
       Alert.alert('No items selected', 'Select at least one menu item and quantity.');
       return;
     }
+    if (!hotelId) {
+      Alert.alert('Missing hotel', 'Hotel context is not ready yet.');
+      return;
+    }
 
-    const now = new Date();
-    const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
-      now.getMinutes()
-    ).padStart(2, '0')}`;
+    setSubmitting(true);
+    try {
+      const targetCode =
+        source === 'parcel'
+          ? 'Parcel'
+          : source === 'walk_in'
+          ? 'Walk-in'
+          : selectedLabel || 'Walk-in';
 
-    onCreateBill({
-      id: `#CB-${Math.floor(4100 + Math.random() * 890)}`,
-      target: selectedLabel || 'Parcel',
-      targetType: source === 'room' ? 'Room' : source === 'parcel' ? 'Parcel' : 'Table',
-      adjustments: computedAdjustments,
-      customChargesTotal,
-      discountTotal,
-      gstAmount: taxAmount,
-      items: selectedItems,
-      subtotal,
-      taxPercent,
-      total: grandTotal,
-      status,
-      time: timeStr,
-      isCustom: true,
-    });
+      // 1. Create guest session on backend
+      const sessionRes = await apiRegistry.guestSessions.create(
+        {
+          hotelId,
+          tableNo: targetCode,
+        },
+        { withAuth: true, withApiKey: true }
+      );
+      const createdSession = sessionRes.data.session;
+
+      // 2. Place selected menu items as an order in that session
+      const orderRes = await apiRegistry.guestSessions.placeOrder(
+        createdSession.sessionId,
+        {
+          items: selectedItems.map((i) => ({
+            menuItemId: i.id,
+            quantity: i.qty,
+          })),
+        }
+      );
+
+      // 3. Apply custom charges/discounts if any were added
+      if (customAdjustments.length > 0) {
+        await apiRegistry.guestSessions.applyBillAdjustments({
+          sessionIds: [createdSession.sessionId],
+          adjustments: customAdjustments.map((a) => ({
+            kind: a.kind,
+            label: a.label,
+            valueType: a.valueType,
+            value: a.value,
+          })),
+          gstRatePercent: taxPercent,
+        });
+      }
+
+      // 4. Update payment status if Paid or Partial was chosen
+      if (status === 'Paid' || status === 'Partial') {
+        await updateGuestPaymentStatus(createdSession.sessionId, {
+          paymentStatus: status === 'Paid' ? 'paid' : 'partial',
+          paymentNote: 'Custom bill',
+        });
+      }
+
+      await refreshGuestSessions({ hotelId }).catch(() => {});
+
+      const now = new Date();
+      const timeStr = `${String(now.getHours()).padStart(2, '0')}:${String(
+        now.getMinutes()
+      ).padStart(2, '0')}`;
+
+      onCreateBill({
+        id: orderRes.data?.order?.orderNo
+          ? `#${orderRes.data.order.orderNo}`
+          : `#${createdSession.sessionId.slice(-6).toUpperCase()}`,
+        sessionId: createdSession.sessionId,
+        target: targetCode,
+        targetType: source === 'room' ? 'Room' : source === 'parcel' ? 'Parcel' : 'Table',
+        adjustments: computedAdjustments,
+        customChargesTotal,
+        discountTotal,
+        gstAmount: taxAmount,
+        items: selectedItems,
+        subtotal,
+        taxPercent,
+        total: grandTotal,
+        status,
+        time: timeStr,
+        isCustom: true,
+      });
+    } catch (err) {
+      Alert.alert(
+        'Bill creation failed',
+        getApiErrorMessage(err, 'Could not create bill on the server.')
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const stepTranslate = stepAnim.interpolate({
@@ -651,12 +727,20 @@ export function ManagerCreateBillScreen({
             </View>
 
             <Pressable
-              onPress={handleSave}
-              style={({ pressed }) => [styles.submitBtn, pressed && styles.submitBtnPressed]}
+              disabled={submitting}
+              onPress={() => void handleSave()}
+              style={({ pressed }) => [
+                styles.submitBtn,
+                (pressed || submitting) && styles.submitBtnPressed,
+              ]}
             >
-              <Text style={styles.submitBtnText}>
-                Create bill · ₹{grandTotal.toLocaleString()}
-              </Text>
+              {submitting ? (
+                <ActivityIndicator size="small" color={colors.onPrimary} />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  Create bill · ₹{grandTotal.toLocaleString()}
+                </Text>
+              )}
             </Pressable>
           </>
         )}

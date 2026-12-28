@@ -143,6 +143,22 @@ function buildUrl(
   return url.toString();
 }
 
+function sanitizeForLog(value: unknown): unknown {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map(sanitizeForLog);
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (/password|token|secret|apikey/i.test(k)) {
+      out[k] = "***";
+    } else if (v && typeof v === "object") {
+      out[k] = sanitizeForLog(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {}
@@ -179,28 +195,62 @@ export async function apiRequest<T>(
     }
   }
 
-  const response = await fetch(buildUrl(path, query), {
-    method,
-    headers,
-    body:
-      body === undefined
-        ? undefined
-        : body instanceof FormData
-          ? body
-          : JSON.stringify(body),
-    signal,
-  });
+  const fullUrl = buildUrl(path, query);
+  const startedAt = Date.now();
+
+  if (__DEV__) {
+    const authFlags = [
+      headers.Authorization ? "Bearer" : null,
+      headers["x-api-key"] ? "x-api-key" : null,
+      headers["x-guest-api-key"] ? "x-guest-api-key" : null,
+    ].filter(Boolean);
+    console.log(
+      `[API →] ${method} ${fullUrl}${authFlags.length ? ` [${authFlags.join(", ")}]` : ""}`,
+      body !== undefined
+        ? { body: body instanceof FormData ? "[FormData]" : sanitizeForLog(body) }
+        : ""
+    );
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(fullUrl, {
+      method,
+      headers,
+      body:
+        body === undefined
+          ? undefined
+          : body instanceof FormData
+            ? body
+            : JSON.stringify(body),
+      signal,
+    });
+  } catch (networkErr) {
+    if (__DEV__) {
+      const ms = Date.now() - startedAt;
+      console.log(`[API ✕ NETWORK] ${method} ${fullUrl} (${ms}ms)`, networkErr);
+    }
+    throw networkErr;
+  }
 
   const contentType = response.headers.get("content-type") ?? "";
   const isJson = contentType.includes("application/json");
   const payload = isJson ? await response.json() : await response.text();
+  const ms = Date.now() - startedAt;
 
   if (!response.ok) {
+    if (__DEV__) {
+      console.log(`[API ✕ ${response.status}] ${method} ${fullUrl} (${ms}ms)`, payload);
+    }
     const message = extractApiMessage(
       payload,
       `Request failed with status ${response.status}`
     );
     throw new ApiError(message, response.status, payload);
+  }
+
+  if (__DEV__) {
+    console.log(`[API ← ${response.status}] ${method} ${fullUrl} (${ms}ms)`, sanitizeForLog(payload));
   }
 
   return payload as T;

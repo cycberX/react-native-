@@ -662,6 +662,102 @@ export interface GuestSessionBillResponse {
   data: GuestSessionBillData;
 }
 
+export interface HistorySessionRecord {
+  sessionId: string;
+  hotelId: string;
+  hotelSlug: string;
+  tableNo: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  notes: string | null;
+  loginTime: string | null;
+  orderTime: string | null;
+  orderNo: string | null;
+  orderStatus: GuestSessionOrderStatus;
+  paymentStatus: GuestPaymentStatus;
+  paymentNote: string | null;
+  sessionStatus: GuestSessionStatus;
+  totalAmount: number;
+  ordersCount: number;
+  orders: GuestOrderRecord[];
+  adjustments?: GuestBillAdjustmentRecord[];
+  bill?: GuestBillSummary | null;
+  paidAt: string | null;
+  archivedAt: string | null;
+}
+
+export interface HistoryOrderRecord {
+  orderId: string;
+  sessionId: string;
+  hotelId: string;
+  hotelSlug: string;
+  orderNo: string;
+  orderTime: string;
+  status: GuestOrderStatus;
+  subtotal: number;
+  notes: string | null;
+  rejectionReason: string | null;
+  itemsCount: number;
+  items: GuestOrderItemRecord[];
+  hasAdditionalItems?: boolean;
+  paymentStatus: GuestPaymentStatus;
+  paymentNote: string | null;
+  paidAt: string | null;
+  archivedAt: string | null;
+}
+
+export interface HistoryOrderDetail extends HistoryOrderRecord {
+  tableNo: string | null;
+  guestName: string | null;
+  guestPhone: string | null;
+  loginTime: string | null;
+  sessionNotes: string | null;
+  sessionTotalAmount: number;
+  adjustments: GuestBillAdjustmentRecord[];
+  summary: GuestBillSummary;
+}
+
+export interface ListHistoryQuery {
+  hotelId?: string;
+  hotelSlug?: string;
+  tableNo?: string;
+  sessionId?: string;
+  orderNo?: string;
+  status?: GuestOrderStatus;
+  paymentStatus?: GuestPaymentStatus;
+  from?: string;
+  to?: string;
+  page?: number;
+  limit?: number;
+}
+
+export interface ListHistorySessionsResponse {
+  success: true;
+  data: {
+    items: HistorySessionRecord[];
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface ListHistoryOrdersResponse {
+  success: true;
+  data: {
+    items: HistoryOrderRecord[];
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+export interface HistoryOrderDetailResponse {
+  success: true;
+  data: HistoryOrderDetail;
+}
+
 export type HotelDiscountMode = "none" | "menu" | "all_bills" | "both";
 
 export interface HotelSettingsConfig {
@@ -1096,6 +1192,30 @@ export const apiRegistry = {
     removeBillAdjustment: (sessionId: string, adjustmentId: string) =>
       apiClient.delete<GuestSessionResponse>(
         `/api/v1/guest-sessions/${encodeURIComponent(sessionId)}/bill-adjustments/${encodeURIComponent(adjustmentId)}`,
+        { withApiKey: false }
+      ),
+    /** List past archived guest sessions from Cloudflare D1 (latest -> oldest) */
+    historySessions: (query?: ListHistoryQuery) =>
+      apiClient.get<ListHistorySessionsResponse>(
+        "/api/v1/guest-sessions/history/sessions",
+        {
+          query: query as Record<string, string | number | boolean | undefined | null>,
+          withApiKey: false,
+        }
+      ),
+    /** List past archived orders from Cloudflare D1 (latest -> oldest) */
+    historyOrders: (query?: ListHistoryQuery) =>
+      apiClient.get<ListHistoryOrdersResponse>(
+        "/api/v1/guest-sessions/history/orders",
+        {
+          query: query as Record<string, string | number | boolean | undefined | null>,
+          withApiKey: false,
+        }
+      ),
+    /** Get single archived order with full bill details from Cloudflare D1 */
+    historyOrderById: (orderId: string) =>
+      apiClient.get<HistoryOrderDetailResponse>(
+        `/api/v1/guest-sessions/history/orders/${encodeURIComponent(orderId)}`,
         { withApiKey: false }
       ),
   },
