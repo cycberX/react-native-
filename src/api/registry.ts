@@ -662,6 +662,48 @@ export interface GuestSessionBillResponse {
   data: GuestSessionBillData;
 }
 
+export type HotelDiscountMode = "none" | "menu" | "all_bills" | "both";
+
+export interface HotelSettingsConfig {
+  discountMode: HotelDiscountMode;
+  globalDiscountEnabled: boolean;
+  globalDiscountLabel: string;
+  globalDiscountType: "fixed" | "percentage";
+  globalDiscountValue: number;
+  globalChargeEnabled: boolean;
+  globalChargeLabel: string;
+  globalChargeType: "fixed" | "percentage";
+  globalChargeValue: number;
+  defaultGstRatePercent: number;
+}
+
+export interface HotelSettingsData {
+  hotelId: string;
+  hotelSlug: string;
+  gstNo: string | null;
+  settings: HotelSettingsConfig;
+}
+
+export interface HotelSettingsResponse {
+  success: true;
+  message?: string;
+  data: HotelSettingsData;
+}
+
+export interface UpdateHotelSettingsRequest {
+  gstNo?: string | null;
+  discountMode?: HotelDiscountMode;
+  globalDiscountEnabled?: boolean;
+  globalDiscountLabel?: string;
+  globalDiscountType?: "fixed" | "percentage";
+  globalDiscountValue?: number;
+  globalChargeEnabled?: boolean;
+  globalChargeLabel?: string;
+  globalChargeType?: "fixed" | "percentage";
+  globalChargeValue?: number;
+  defaultGstRatePercent?: number;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Single Centralized API Function Registry                                   */
 /* -------------------------------------------------------------------------- */
@@ -778,6 +820,17 @@ export const apiRegistry = {
       apiClient.patch<HotelItemResponse>(`/api/v1/hotels/${hotelId}`, payload, {
         withApiKey: false,
       }),
+    getSettings: (hotelId: string) =>
+      apiClient.get<HotelSettingsResponse>(
+        `/api/v1/hotels/${encodeURIComponent(hotelId)}/settings`,
+        { withApiKey: false }
+      ),
+    updateSettings: (hotelId: string, payload: UpdateHotelSettingsRequest) =>
+      apiClient.patch<HotelSettingsResponse>(
+        `/api/v1/hotels/${encodeURIComponent(hotelId)}/settings`,
+        payload,
+        { withApiKey: false }
+      ),
     remove: (hotelId: string) =>
       apiClient.delete<MessageResponse>(`/api/v1/hotels/${hotelId}`, {
         withApiKey: false,

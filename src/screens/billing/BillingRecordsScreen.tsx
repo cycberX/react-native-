@@ -19,6 +19,9 @@ import { printBillReceipt } from '../../utils/printBill';
 interface BillingRecordsScreenProps {
   hotelId?: string;
   hotelSlug?: string;
+  hotelName?: string;
+  hotelAddress?: string;
+  gstNo?: string | null;
 }
 
 function formatDateKey(iso?: string | null): string {
@@ -47,7 +50,10 @@ function formatDateHeading(key: string): string {
   }
 }
 
-function toPrintableBill(session: GuestSessionRecord): BillRecord {
+function toPrintableBill(
+  session: GuestSessionRecord,
+  meta?: { hotelName?: string; hotelAddress?: string; gstNo?: string | null }
+): BillRecord {
   const items = (session.orders ?? []).flatMap((o) =>
     o.items.map((item, idx) => ({
       id: item.itemId || `${o.orderId}-${idx}`,
@@ -62,8 +68,12 @@ function toPrintableBill(session: GuestSessionRecord): BillRecord {
       ? `BILL-${session.orderNo}`
       : `BILL-${session.sessionId.slice(-6).toUpperCase()}`,
     sessionId: session.sessionId,
-    targetType: 'Table',
-    target: session.tableNo || 'Walk-in',
+    targetType: /^room|^r[- ]?\d+/i.test(session.tableNo || '') ? 'Room' : 'Table',
+    target: session.tableNo || 'Parcel',
+    hotelName: meta?.hotelName,
+    hotelAddress: meta?.hotelAddress,
+    gstNo: meta?.gstNo ?? null,
+    paymentNote: session.paymentNote,
     time: new Date(session.paidAt || session.updatedAt || session.createdAt).toLocaleTimeString(
       [],
       { hour: '2-digit', minute: '2-digit' }
@@ -71,12 +81,18 @@ function toPrintableBill(session: GuestSessionRecord): BillRecord {
     status: 'Paid',
     items,
     subtotal,
-    taxPercent: 5,
-    total: Math.round(subtotal * 1.05),
+    taxPercent: 0,
+    total: subtotal,
   };
 }
 
-export function BillingRecordsScreen({ hotelId, hotelSlug }: BillingRecordsScreenProps) {
+export function BillingRecordsScreen({
+  hotelId,
+  hotelSlug,
+  hotelName,
+  hotelAddress,
+  gstNo,
+}: BillingRecordsScreenProps) {
   const { guestSessions, guestSessionsLoading, refreshGuestSessions } = useRealtime();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -235,7 +251,11 @@ export function BillingRecordsScreen({ hotelId, hotelSlug }: BillingRecordsScree
                     </View>
 
                     <Pressable
-                      onPress={() => void printBillReceipt(toPrintableBill(session))}
+                      onPress={() =>
+                        void printBillReceipt(
+                          toPrintableBill(session, { hotelName, hotelAddress, gstNo })
+                        )
+                      }
                       style={({ pressed }) => [styles.printBtn, pressed && styles.pressed]}
                     >
                       <MaterialIcons name="print" size={16} color={colors.onSurface} />

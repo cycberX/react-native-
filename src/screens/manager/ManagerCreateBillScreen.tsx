@@ -51,6 +51,21 @@ export function ManagerCreateBillScreen({
   const [taxPercent, setTaxPercent] = useState<number>(5);
   const [status, setStatus] = useState<BillStatus>('Pending');
 
+  // Custom charge / discount adjustment for custom bills
+  const [adjKind, setAdjKind] = useState<'charge' | 'discount'>('discount');
+  const [adjValueType, setAdjValueType] = useState<'fixed' | 'percentage'>('fixed');
+  const [adjLabel, setAdjLabel] = useState('');
+  const [adjValue, setAdjValue] = useState('');
+  const [customAdjustments, setCustomAdjustments] = useState<
+    Array<{
+      adjustmentId: string;
+      kind: 'charge' | 'discount';
+      label: string;
+      valueType: 'fixed' | 'percentage';
+      value: number;
+    }>
+  >([]);
+
   const stepAnim = useRef(new Animated.Value(1)).current;
 
   const animateStep = (next: 'source' | 'items') => {
@@ -137,9 +152,11 @@ export function ManagerCreateBillScreen({
 
   const filteredTargets = useMemo(() => {
     const list = source === 'table' ? tableOptions : source === 'room' ? roomOptions : [];
+    // Hide already-occupied / ordered tables & rooms so custom bills can only pick free ones
+    const availableOnly = list.filter((item) => !item.occupied);
     const q = targetSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(
+    if (!q) return availableOnly;
+    return availableOnly.filter(
       (item) => item.id.toLowerCase().includes(q) || item.label.toLowerCase().includes(q)
     );
   }, [source, tableOptions, roomOptions, targetSearch]);
@@ -175,8 +192,46 @@ export function ManagerCreateBillScreen({
 
   const totalCount = selectedItems.reduce((sum, i) => sum + i.qty, 0);
   const subtotal = selectedItems.reduce((sum, i) => sum + i.qty * i.price, 0);
-  const taxAmount = Math.round(subtotal * (taxPercent / 100));
-  const grandTotal = subtotal + taxAmount;
+
+  const computedAdjustments = customAdjustments.map((adj) => {
+    const computedAmount =
+      adj.valueType === 'percentage'
+        ? Math.round((subtotal * adj.value) / 100)
+        : Math.round(adj.value);
+    return { ...adj, computedAmount };
+  });
+  const customChargesTotal = computedAdjustments
+    .filter((a) => a.kind === 'charge')
+    .reduce((sum, a) => sum + a.computedAmount, 0);
+  const discountTotal = Math.min(
+    subtotal + customChargesTotal,
+    computedAdjustments
+      .filter((a) => a.kind === 'discount')
+      .reduce((sum, a) => sum + a.computedAmount, 0)
+  );
+  const taxableAmount = Math.max(0, subtotal + customChargesTotal - discountTotal);
+  const taxAmount = Math.round(taxableAmount * (taxPercent / 100));
+  const grandTotal = taxableAmount + taxAmount;
+
+  const handleAddCustomAdjustment = () => {
+    const num = Number(adjValue);
+    if (!adjLabel.trim() || !Number.isFinite(num) || num <= 0) {
+      Alert.alert('Invalid adjustment', 'Enter a label and a value greater than 0.');
+      return;
+    }
+    setCustomAdjustments((prev) => [
+      ...prev,
+      {
+        adjustmentId: `adj_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: adjKind,
+        label: adjLabel.trim(),
+        valueType: adjValueType,
+        value: num,
+      },
+    ]);
+    setAdjLabel('');
+    setAdjValue('');
+  };
 
   const handleSave = () => {
     if (selectedItems.length === 0) {
@@ -191,8 +246,12 @@ export function ManagerCreateBillScreen({
 
     onCreateBill({
       id: `#CB-${Math.floor(4100 + Math.random() * 890)}`,
-      target: selectedLabel,
-      targetType: source === 'room' ? 'Room' : 'Table',
+      target: selectedLabel || 'Parcel',
+      targetType: source === 'room' ? 'Room' : source === 'parcel' ? 'Parcel' : 'Table',
+      adjustments: computedAdjustments,
+      customChargesTotal,
+      discountTotal,
+      gstAmount: taxAmount,
       items: selectedItems,
       subtotal,
       taxPercent,
@@ -468,6 +527,83 @@ export function ManagerCreateBillScreen({
               )}
             </View>
 
+            {/* Custom Charge / Discount Adjustments */}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>Charge / Discount</Text>
+              <View style={styles.rowWrap}>
+                {(['discount', 'charge'] as const).map((k) => (
+                  <Pressable
+                    key={k}
+                    onPress={() => setAdjKind(k)}
+                    style={[styles.chip, adjKind === k && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, adjKind === k && styles.chipTextActive]}>
+                      {k === 'discount' ? '− Discount' : '+ Charge'}
+                    </Text>
+                  </Pressable>
+                ))}
+                {(['fixed', 'percentage'] as const).map((t) => (
+                  <Pressable
+                    key={t}
+                    onPress={() => setAdjValueType(t)}
+                    style={[styles.chip, adjValueType === t && styles.chipActive]}
+                  >
+                    <Text style={[styles.chipText, adjValueType === t && styles.chipTextActive]}>
+                      {t === 'fixed' ? '₹ Fixed' : '% Percent'}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.adjRow}>
+                <TextInput
+                  style={[styles.searchInput, styles.adjInput, { flex: 1.5 }]}
+                  value={adjLabel}
+                  onChangeText={setAdjLabel}
+                  placeholder="Label (e.g. Festive Offer)"
+                  placeholderTextColor="rgba(64, 73, 69, 0.6)"
+                />
+                <TextInput
+                  style={[styles.searchInput, styles.adjInput, { flex: 0.7 }]}
+                  value={adjValue}
+                  onChangeText={setAdjValue}
+                  placeholder={adjValueType === 'fixed' ? '₹' : '%'}
+                  keyboardType="numeric"
+                  placeholderTextColor="rgba(64, 73, 69, 0.6)"
+                />
+                <Pressable onPress={handleAddCustomAdjustment} style={styles.adjAddBtn}>
+                  <Text style={styles.adjAddText}>Add</Text>
+                </Pressable>
+              </View>
+
+              {computedAdjustments.map((adj) => (
+                <View key={adj.adjustmentId} style={styles.adjItemRow}>
+                  <Text style={styles.adjItemLabel}>
+                    {adj.kind === 'discount' ? '−' : '+'} {adj.label} (
+                    {adj.valueType === 'percentage' ? `${adj.value}%` : `₹${adj.value}`})
+                  </Text>
+                  <Text
+                    style={[
+                      styles.adjItemVal,
+                      adj.kind === 'discount' && { color: colors.success },
+                    ]}
+                  >
+                    {adj.kind === 'discount' ? '−' : '+'}₹{adj.computedAmount}
+                  </Text>
+                  <Pressable
+                    onPress={() =>
+                      setCustomAdjustments((prev) =>
+                        prev.filter((a) => a.adjustmentId !== adj.adjustmentId)
+                      )
+                    }
+                    hitSlop={8}
+                  >
+                    <MaterialIcons name="delete-outline" size={18} color={colors.error} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>GST & payment status</Text>
               <View style={styles.rowWrap}>
@@ -697,4 +833,32 @@ const styles = StyleSheet.create({
   },
   submitBtnPressed: { backgroundColor: colors.primaryContainer },
   submitBtnText: { ...typography.labelLg, color: colors.onPrimary },
+  adjRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  adjInput: {
+    borderWidth: 1,
+    borderColor: colors.outlineVariant,
+    borderRadius: radii.default,
+    paddingHorizontal: 10,
+    minHeight: 40,
+    backgroundColor: colors.surfaceContainerLowest,
+  },
+  adjAddBtn: {
+    backgroundColor: colors.secondary,
+    borderRadius: radii.default,
+    paddingHorizontal: 14,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  adjAddText: { ...typography.labelMd, color: colors.onSecondary },
+  adjItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 4,
+    borderTopWidth: 1,
+    borderTopColor: colors.surfaceContainer,
+  },
+  adjItemLabel: { ...typography.bodySm, color: colors.onSurface, flex: 1 },
+  adjItemVal: { ...typography.monoSm, color: colors.onSurface },
 });

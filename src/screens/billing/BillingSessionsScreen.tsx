@@ -34,6 +34,9 @@ const PAYMENT_MODES = ['UPI', 'Cash', 'Card'] as const;
 interface BillingSessionsScreenProps {
   hotelId?: string;
   hotelSlug?: string;
+  hotelName?: string;
+  hotelAddress?: string;
+  gstNo?: string | null;
   readOnly?: boolean;
 }
 
@@ -60,27 +63,45 @@ function formatTime(iso?: string | null): string {
   }
 }
 
-function buildPrintableBill(session: GuestSessionRecord): BillRecord {
-  const items = (session.orders ?? []).flatMap((order) =>
-    order.items.map((item, idx) => ({
-      id: item.itemId || `${order.orderId}-${idx}`,
-      name: item.dishName,
-      qty: item.quantity,
-      price: item.unitPrice,
-    }))
-  );
-  const subtotal = Number(session.totalAmount) || 0;
-  const taxPercent = 5;
-  const total = Math.round(subtotal * (1 + taxPercent / 100));
+function buildPrintableBill(
+  session: GuestSessionRecord,
+  billData?: GuestSessionBillData | null,
+  meta?: { hotelName?: string; hotelAddress?: string; gstNo?: string | null }
+): BillRecord {
+  const items = (
+    billData?.items ?? (session.orders ?? []).flatMap((order) => order.items)
+  ).map((item, idx) => ({
+    id: item.itemId || `${session.sessionId}-${idx}`,
+    name: item.dishName,
+    qty: item.quantity,
+    price: item.unitPrice,
+  }));
+  const subtotal = billData?.summary.subtotal ?? (Number(session.totalAmount) || 0);
+  const taxPercent = billData?.summary.hasGst ? billData.summary.gstRatePercent : 0;
+  const gstAmount = billData?.summary.gstAmount ?? 0;
+  const total = billData?.summary.grandTotal ?? subtotal;
   return {
     id: session.orderNo
       ? `BILL-${session.orderNo}`
       : `BILL-${session.sessionId.slice(-6).toUpperCase()}`,
     sessionId: session.sessionId,
-    targetType: 'Table',
-    target: session.tableNo || 'Walk-in',
+    targetType: /^room|^r[- ]?\d+/i.test(session.tableNo || '') ? 'Room' : 'Table',
+    target: session.tableNo || 'Parcel',
+    hotelName: meta?.hotelName,
+    hotelAddress: meta?.hotelAddress,
+    gstNo: billData?.summary.gstNo ?? meta?.gstNo ?? null,
+    paymentNote: session.paymentNote,
+    adjustments: billData?.adjustments,
+    customChargesTotal: billData?.summary.customChargesTotal,
+    discountTotal: billData?.summary.discountTotal,
+    gstAmount,
     time: formatTime(session.orderTime || session.createdAt),
-    status: session.paymentStatus === 'paid' ? 'Paid' : 'Pending',
+    status:
+      session.paymentStatus === 'paid'
+        ? 'Paid'
+        : session.paymentStatus === 'partial'
+        ? 'Partial'
+        : 'Pending',
     items,
     subtotal,
     taxPercent,
@@ -91,6 +112,9 @@ function buildPrintableBill(session: GuestSessionRecord): BillRecord {
 export function BillingSessionsScreen({
   hotelId,
   hotelSlug,
+  hotelName,
+  hotelAddress,
+  gstNo,
   readOnly = false,
 }: BillingSessionsScreenProps) {
   const {
@@ -662,7 +686,15 @@ export function BillingSessionsScreen({
 
               <View style={styles.modalBtnRow}>
                 <Pressable
-                  onPress={() => void printBillReceipt(buildPrintableBill(detailTarget))}
+                  onPress={() =>
+                    void printBillReceipt(
+                      buildPrintableBill(detailTarget, billData, {
+                        hotelName,
+                        hotelAddress,
+                        gstNo,
+                      })
+                    )
+                  }
                   style={styles.printBtn}
                 >
                   <MaterialIcons name="print" size={18} color={colors.onSurface} />

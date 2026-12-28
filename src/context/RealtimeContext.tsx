@@ -82,6 +82,7 @@ function shouldNotifyRole(
     case "guest_session:created":
     case "guest_session:updated":
     case "guest_session:expired":
+    case "guest_session:unpaid_reminder":
       return (
         role === "owner" ||
         role === "manager" ||
@@ -509,7 +510,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           event === "guest_session:created" ||
           event === "guest_session:updated" ||
           event === "guest_session:closed" ||
-          event === "guest_session:expired")
+          event === "guest_session:expired" ||
+          event === "guest_session:unpaid_reminder")
       ) {
         // Fallback: if WS payload omitted the full session object, refetch from API
         // so live orders & table statuses always stay in sync with the server.
@@ -611,6 +613,16 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             variant: "warning",
             title: `Session expired · ${tableText}`,
             description: "Session timed out or cleared.",
+            data: { event, sessionId },
+          });
+          break;
+        case "guest_session:unpaid_reminder":
+          notifyDevice("alert", {
+            variant: "warning",
+            title: `Unpaid Reminder · ${tableText}`,
+            description: session?.totalAmount
+              ? `Unpaid bill of ₹${session.totalAmount} active for over 2 hours.`
+              : "Active unpaid session needs attention before auto-expiry.",
             data: { event, sessionId },
           });
           break;
@@ -804,6 +816,22 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           } else {
             clearGuestSessionAuth(existing.sessionId);
           }
+        }
+      }
+
+      // Prevent duplicate active sessions on the same table or room from another device
+      const normalizedTarget = normalizeTableCode(params.tableNo);
+      if (normalizedTarget) {
+        const conflict = guestSessions.find((s) => {
+          if (s.sessionStatus !== "active") return false;
+          if (params.hotelId && s.hotelId && s.hotelId !== params.hotelId) return false;
+          if (params.hotelSlug && s.hotelSlug && s.hotelSlug !== params.hotelSlug) return false;
+          return normalizeTableCode(s.tableNo) === normalizedTarget;
+        });
+        if (conflict) {
+          throw new Error(
+            `${params.tableNo} already has an active session on another device.`
+          );
         }
       }
 

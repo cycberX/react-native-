@@ -1,4 +1,4 @@
-import type { GuestSessionRecord } from '../api/registry';
+import type { GuestBillAdjustmentRecord, GuestSessionRecord } from '../api/registry';
 
 export type BillStatus = 'Paid' | 'Pending' | 'Partial';
 
@@ -13,7 +13,15 @@ export interface BillRecord {
   id: string;
   sessionId?: string;
   target: string;
-  targetType: 'Table' | 'Room';
+  targetType: 'Table' | 'Room' | 'Parcel';
+  hotelName?: string;
+  hotelAddress?: string;
+  gstNo?: string | null;
+  paymentNote?: string | null;
+  adjustments?: GuestBillAdjustmentRecord[];
+  customChargesTotal?: number;
+  discountTotal?: number;
+  gstAmount?: number;
   items: BillLineItem[];
   subtotal: number;
   taxPercent: number;

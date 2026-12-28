@@ -16,6 +16,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { apiRegistry, getApiErrorMessage } from '../../api';
 import { SessionListSkeleton, SkeletonBox } from '../../components/SkeletonLoader';
 import { useRealtime } from '../../context/RealtimeContext';
+import { normalizeTableCode } from '../../lib/guestSessionStorage';
 import { colors, fonts, radii, shadows, spacing } from '../../theme/tokens';
 
 interface ReceptionistDashboardScreenProps {
@@ -86,9 +87,25 @@ export function ReceptionistDashboardScreen({
   }, [guestSessions, totalTables]);
 
   const handleCheckIn = async () => {
-    if (!tableNo.trim()) {
+    const trimmedTarget = tableNo.trim();
+    if (!trimmedTarget) {
       Alert.alert('Table / Room required', 'Enter a table or room number (e.g. T-05 or R-101).');
       return;
+    }
+    const normTarget = normalizeTableCode(trimmedTarget);
+    if (normTarget) {
+      const conflict = guestSessions.find((s) => {
+        if (s.sessionStatus !== 'active') return false;
+        if (hotelId && s.hotelId && s.hotelId !== hotelId) return false;
+        return normalizeTableCode(s.tableNo) === normTarget;
+      });
+      if (conflict) {
+        Alert.alert(
+          'Already occupied',
+          `${trimmedTarget} already has an active session on another device. Close that session first.`
+        );
+        return;
+      }
     }
     setCreating(true);
     try {

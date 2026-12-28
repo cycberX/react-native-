@@ -29,7 +29,9 @@ export type WsInboundEventType =
   | "guest_session:close"
   | "guest_session:call_waiter"
   | "guest_session:acknowledge_waiter_call"
-  | "guest_bill:apply_adjustments";
+  | "guest_bill:get"
+  | "guest_bill:apply_adjustments"
+  | "guest_bill:remove_adjustment";
 
 export type WsOutboundEventType =
   | "connected"
@@ -41,6 +43,7 @@ export type WsOutboundEventType =
   | "guest_session:closed"
   | "guest_session:deleted"
   | "guest_session:expired"
+  | "guest_session:unpaid_reminder"
   | "guest_session:connected"
   | "guest_session:disconnected"
   | "guest_order:created"

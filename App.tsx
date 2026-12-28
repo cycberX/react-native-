@@ -18,12 +18,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { apiRegistry, getApiErrorMessage } from './src/api';
 import { AnimatedSplashScreen } from './src/components/AnimatedSplashScreen';
+import { MaintenanceWarningModal } from './src/components/MaintenanceWarningModal';
 import { RoleSidebarShell } from './src/components/RoleSidebarShell';
 import { ScreenTransition } from './src/components/ScreenTransition';
 import { ROLE_CONFIGS, UserRole } from './src/config/roleNavigation';
 import { AppDataProvider } from './src/context/AppDataContext';
 import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { RealtimeProvider, useRealtime } from './src/context/RealtimeContext';
+import { SystemStatusProvider, useSystemStatus } from './src/context/SystemStatusContext';
 import { ForgotPasswordScreen } from './src/screens/auth/ForgotPasswordScreen';
 import { LoginScreen } from './src/screens/auth/LoginScreen';
 import { OtpVerificationScreen } from './src/screens/auth/OtpVerificationScreen';
@@ -53,6 +55,8 @@ import { OwnerHotelDetailScreen } from './src/screens/owner/OwnerHotelDetailScre
 import { OwnerHotelsScreen } from './src/screens/owner/OwnerHotelsScreen';
 import { OwnerProfileScreen } from './src/screens/owner/OwnerProfileScreen';
 import { OwnerSettingsScreen } from './src/screens/owner/OwnerSettingsScreen';
+import { MaintenanceScreen } from './src/screens/shared/MaintenanceScreen';
+import { NetworkErrorScreen } from './src/screens/shared/NetworkErrorScreen';
 import { RolePlaceholderScreen } from './src/screens/shared/RolePlaceholderScreen';
 import { WaiterCallsScreen } from './src/screens/waiter/WaiterCallsScreen';
 import { WaiterDashboardScreen } from './src/screens/waiter/WaiterDashboardScreen';
@@ -79,6 +83,7 @@ function normalizeAppRole(raw?: string): UserRole {
 function AppContent() {
   const { user, isAuthenticated, isHydrated, login, signup, logout } = useAuth();
   const { updateGuestPaymentStatus } = useRealtime();
+  const { isOffline, maintenance, warning, dismissWarning, recheck } = useSystemStatus();
   const [showSplash, setShowSplash] = useState(true);
   const [authRoute, setAuthRoute] = useState<AuthRoute>('login');
   const [recoveryEmail, setRecoveryEmail] = useState('');
@@ -183,6 +188,29 @@ function AppContent() {
           onFinish={() => setShowSplash(false)}
         />
         <StatusBar style="light" />
+      </>
+    );
+  }
+
+  if (isOffline) {
+    return (
+      <>
+        <NetworkErrorScreen onRetry={recheck} />
+        <StatusBar style="dark" />
+      </>
+    );
+  }
+
+  if (maintenance.active) {
+    return (
+      <>
+        <MaintenanceScreen
+          title={maintenance.title}
+          message={maintenance.message}
+          estimatedBackAt={maintenance.estimatedBackAt}
+          onRetry={recheck}
+        />
+        <StatusBar style="dark" />
       </>
     );
   }
@@ -516,7 +544,7 @@ function AppContent() {
         case 'manager_profile':
           return <OwnerProfileScreen />;
         case 'manager_settings':
-          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+          return <OwnerSettingsScreen hotelId={managerHotelId} onSignOut={handleSignOut} />;
         case 'manager_dashboard':
         default:
           return (
@@ -566,7 +594,7 @@ function AppContent() {
         case 'waiter_profile':
           return <OwnerProfileScreen />;
         case 'waiter_settings':
-          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+          return <OwnerSettingsScreen hotelId={waiterHotelId} onSignOut={handleSignOut} />;
         case 'waiter_dashboard':
         default:
           return (
@@ -609,7 +637,7 @@ function AppContent() {
         case 'chef_profile':
           return <OwnerProfileScreen />;
         case 'chef_settings':
-          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+          return <OwnerSettingsScreen hotelId={chefHotelId} onSignOut={handleSignOut} />;
         case 'chef_dashboard':
         default:
           return (
@@ -634,6 +662,9 @@ function AppContent() {
             <BillingSessionsScreen
               hotelId={billingHotelId}
               hotelSlug={billingHotelSlug}
+              hotelName={billingHotelName}
+              hotelAddress={selectedHotel?.fullAddress}
+              gstNo={selectedHotel?.gstNo}
             />
           );
         case 'billing_all_bills':
@@ -680,12 +711,15 @@ function AppContent() {
             <BillingRecordsScreen
               hotelId={billingHotelId}
               hotelSlug={billingHotelSlug}
+              hotelName={billingHotelName}
+              hotelAddress={selectedHotel?.fullAddress}
+              gstNo={selectedHotel?.gstNo}
             />
           );
         case 'billing_profile':
           return <OwnerProfileScreen />;
         case 'billing_settings':
-          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+          return <OwnerSettingsScreen hotelId={billingHotelId} onSignOut={handleSignOut} />;
         case 'billing_dashboard':
         default:
           return (
@@ -723,7 +757,7 @@ function AppContent() {
         case 'receptionist_profile':
           return <OwnerProfileScreen />;
         case 'receptionist_settings':
-          return <OwnerSettingsScreen onSignOut={handleSignOut} />;
+          return <OwnerSettingsScreen hotelId={recHotelId} onSignOut={handleSignOut} />;
         case 'receptionist_dashboard':
         default:
           return (
@@ -771,28 +805,40 @@ function AppContent() {
       ? selectedHotel.name
       : roleConfig.subtitle;
 
-  return isAuthenticated ? (
-    <RoleSidebarShell
-      role={effectiveRole}
-      activeRoute={activeRoute}
-      pageTitle={pageTitle}
-      pageSubtitle={pageSubtitle}
-      userName={user?.name || 'Socialdine User'}
-      userEmail={user?.email || ''}
-      onSelectRoute={setActiveRoute}
-      onBackToOwnerDashboard={
-        role === 'owner' && isInHotelDashboard ? handleBackToOwnerDashboard : undefined
-      }
-      onSignOut={handleSignOut}
-    >
-      <ScreenTransition routeKey={`${effectiveRole}:${activeRoute}`}>
-        {renderRoleContent()}
-      </ScreenTransition>
-    </RoleSidebarShell>
-  ) : (
-    <ScreenTransition routeKey={`auth:${authRoute}`}>
-      {renderAuth()}
-    </ScreenTransition>
+  return (
+    <>
+      {isAuthenticated ? (
+        <RoleSidebarShell
+          role={effectiveRole}
+          activeRoute={activeRoute}
+          pageTitle={pageTitle}
+          pageSubtitle={pageSubtitle}
+          userName={user?.name || 'Socialdine User'}
+          userEmail={user?.email || ''}
+          onSelectRoute={setActiveRoute}
+          onBackToOwnerDashboard={
+            role === 'owner' && isInHotelDashboard ? handleBackToOwnerDashboard : undefined
+          }
+          onSignOut={handleSignOut}
+        >
+          <ScreenTransition routeKey={`${effectiveRole}:${activeRoute}`}>
+            {renderRoleContent()}
+          </ScreenTransition>
+        </RoleSidebarShell>
+      ) : (
+        <ScreenTransition routeKey={`auth:${authRoute}`}>
+          {renderAuth()}
+        </ScreenTransition>
+      )}
+      <MaintenanceWarningModal
+        visible={warning.visible}
+        title={warning.title}
+        message={warning.message}
+        scheduledAt={warning.scheduledAt}
+        estimatedBackAt={warning.estimatedBackAt}
+        onClose={dismissWarning}
+      />
+    </>
   );
 }
 
@@ -800,14 +846,16 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <AppDataProvider>
-            <RealtimeProvider>
-              <AppContent />
-              <StatusBar style="dark" />
-            </RealtimeProvider>
-          </AppDataProvider>
-        </AuthProvider>
+        <SystemStatusProvider>
+          <AuthProvider>
+            <AppDataProvider>
+              <RealtimeProvider>
+                <AppContent />
+                <StatusBar style="dark" />
+              </RealtimeProvider>
+            </AppDataProvider>
+          </AuthProvider>
+        </SystemStatusProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

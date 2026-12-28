@@ -13,6 +13,7 @@ import {
 import { MaterialIcons } from '@expo/vector-icons';
 
 import { apiRegistry, getApiErrorMessage } from '../../api';
+import { HotelSettingsCard } from '../../components/HotelSettingsCard';
 import { SessionListSkeleton } from '../../components/SkeletonLoader';
 import { useAuth } from '../../context/AuthContext';
 import { colors, radii, shadows, typography } from '../../theme/tokens';
@@ -27,10 +28,12 @@ interface SessionItem {
 
 interface OwnerSettingsScreenProps {
   onSignOut: () => void;
+  hotelId?: string;
 }
 
-export function OwnerSettingsScreen({ onSignOut }: OwnerSettingsScreenProps) {
+export function OwnerSettingsScreen({ onSignOut, hotelId }: OwnerSettingsScreenProps) {
   const { user } = useAuth();
+  const effectiveHotelId = hotelId || user?.hotelId || user?.hotels?.[0]?.id;
 
   // Sessions state
   const [sessions, setSessions] = useState<SessionItem[]>([]);
@@ -191,6 +194,9 @@ export function OwnerSettingsScreen({ onSignOut }: OwnerSettingsScreenProps) {
         />
       }
     >
+      {/* Hotel Discount & GST Settings (visible to all roles; editable by owner, manager, billing) */}
+      <HotelSettingsCard hotelId={effectiveHotelId} role={user?.role} />
+
       {/* Account Summary */}
       <View style={styles.card}>
         <Text style={styles.sectionTitle}>Account</Text>
